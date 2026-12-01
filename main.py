@@ -10,7 +10,7 @@ app.config['SECRET_KEY'] = 'Aqui_e_a_chave_da_turma_a'
 
 # CONEXÃO COM O BANCO
 host = 'localhost'
-database = r'C:\Users\Aluno\Downloads\PrecoCerto-main\PrecoCerto-main\PrecoCerto\BANCO.FDB'
+database = r'C:\Users\mathe\Downloads\PrecoCerto\BANCO.FDB'
 user = 'SYSDBA'
 password = 'sysdba'
 

@@ -55,3 +55,12 @@ th.actions-cell,td.actions-cell{text-align:left}
   .row-actions,.grupo-botoes,td .acoes{min-height:40px}
 }
 @media(min-width:768px) and (max-width:1199px){th.numeric{white-space:normal;min-width:90px}}
+
+/* A célula precisa reservar o grupo inteiro; .acoes > div antes vencia por especificidade. */
+@media(min-width:768px){
+  td.acoes > .grupo-botoes,td.actions-cell > .grupo-botoes{flex-wrap:nowrap;min-width:max-content;align-items:center;gap:8px}
+  .tabela-insumos th,.tabela-insumos td{padding:12px 16px}
+  .tabela-insumos .grupo-botoes > a,.tabela-insumos .grupo-botoes button{height:40px;min-height:40px;flex-shrink:0}
+  .tabela-insumos td.nome{min-width:170px}
+  .tabela-insumos td.unidade{min-width:100px}
+}

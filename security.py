@@ -88,8 +88,16 @@ class Security:
             if cursor:cursor.close()
 
     def log_error(self, event, exc):
-        self.app.logger.error('event=%s request_id=%s endpoint=%s exception=%s',
-                              event, getattr(g,'request_id','offline'), request.endpoint, type(exc).__name__)
+        details=exc.args[0] if exc.args and isinstance(exc.args[0],dict) else {}
+        state=str(details.get('C','none'))
+        if not re.fullmatch(r'[A-Za-z0-9]{4,5}',state):state='none'
+        message=str(details.get('M','')).lower()
+        category=next((label for term,label in (
+            ('password authentication','database_auth'),('tenant or user not found','database_identity'),
+            ('permission denied','database_permissions'),('scram','database_scram'),
+            ('certificate','database_certificate')) if term in message),'unspecified')
+        self.app.logger.error('event=%s request_id=%s endpoint=%s exception=%s sqlstate=%s category=%s',
+                              event, getattr(g,'request_id','offline'), request.endpoint, type(exc).__name__,state,category)
 
     def unhandled(self, exc):
         if isinstance(exc, HTTPException):

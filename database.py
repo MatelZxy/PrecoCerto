@@ -2,6 +2,7 @@
 import re
 import ssl
 import os
+from pathlib import Path
 from urllib.parse import urlparse, unquote
 
 
@@ -46,6 +47,12 @@ class Connection:
     def close(self): self.raw.close()
 
 
+def ssl_context():
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=str(Path(__file__).resolve().parent / 'certs' / 'supabase-ca.crt'))
+    return context
+
+
 def connect(url=None):
     import pg8000.dbapi
     parsed = urlparse(url or '')
@@ -54,7 +61,7 @@ def connect(url=None):
             user=os.environ['PGUSER'], password=os.environ['PGPASSWORD'],
             host=os.environ['PGHOST'], port=int(os.environ.get('PGPORT', '6543')),
             database=os.environ.get('PGDATABASE', 'postgres'),
-            ssl_context=ssl.create_default_context(), timeout=15,
+            ssl_context=ssl_context(), timeout=15,
         ))
     if parsed.scheme not in ('postgres', 'postgresql') or not parsed.hostname:
         raise ValueError('Configure DATABASE_URL com a conexão PostgreSQL do projeto.')
@@ -62,6 +69,6 @@ def connect(url=None):
         user=unquote(parsed.username or ''), password=unquote(parsed.password or ''),
         host=parsed.hostname, port=parsed.port or 5432,
         database=parsed.path.lstrip('/') or 'postgres',
-        ssl_context=ssl.create_default_context(), timeout=15,
+        ssl_context=ssl_context(), timeout=15,
     )
     return Connection(raw)

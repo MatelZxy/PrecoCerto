@@ -1,8 +1,13 @@
 import unittest
 from unittest.mock import MagicMock
-from database import traduzir_sql, Connection
+from database import traduzir_sql, Connection, ssl_context
+import ssl
 
 class DatabaseTests(unittest.TestCase):
+    def test_certificado_mantem_verificacao_e_hostname(self):
+        context = ssl_context()
+        self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(context.check_hostname)
     def test_limite_e_parametros(self):
         self.assertEqual(traduzir_sql('SELECT FIRST 5 nome FROM produtos WHERE id_usuario = ?'), 'SELECT nome FROM produtos WHERE id_usuario = %s LIMIT 5')
     def test_parametros_nao_sao_interpolados(self):

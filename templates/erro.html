@@ -1,21 +1,6 @@
-<!doctype html>
-<html lang="pt-BR">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Confira o formulário | PreçoCerto</title>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/icone_logo.png') }}">
-    <meta name="theme-color" content="#C55232">
-    <meta name="description" content="PreçoCerto: organize insumos e receitas e acompanhe os custos do seu negócio.">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinamento.css') }}">
-    <script src="{{ url_for('static', filename='js/interface.js') }}" defer></script>
-</head>
-<body class="pc-auth">
-    <a class="pc-skip" href="#conteudo-principal">Pular para o conteúdo</a>
-  <main id="conteudo-principal" tabindex="-1"><section>
-    <h1>Confira o formulário</h1>
-    <p>{{ mensagem }}</p>
-    <p><a class="botao" href="{{ url_for('home') if session.get('id_usuario') else url_for('login_usu') }}">Voltar ao PreçoCerto</a></p>
-  </section></main>
-</body>
-</html>
+{% extends "base.html" %}
+{% from "_ui.html" import icon,field,units,actions,photo with context %}
+{% set page="erro" %}{% set title="Confira esta solicitação" %}{% set active="" %}{% set mode="auth" %}
+{% block content %}
+<section class="error-page"><div class="dialog-symbol">{{ icon('info') }}</div><span class="eyebrow">Vamos conferir</span><h1>Não foi possível continuar.</h1><p>{{ mensagem }}</p><a class="btn btn-primary" href="{{ url_for('home') if session.get('id_usuario') else url_for('login_usu') }}">Voltar ao PreçoCerto {{ icon('arrow') }}</a></section>
+{% endblock %}

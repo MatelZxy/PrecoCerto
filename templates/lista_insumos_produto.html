@@ -1,60 +1,17 @@
-﻿<!DOCTYPE html>
-<html lang="pt-br">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Insumos | PreçoCerto</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/lista_insumos_produto.css') }}">
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/icone_logo.png') }}">
-    <meta name="theme-color" content="#C55232">
-    <meta name="description" content="PreçoCerto: organize insumos e receitas e acompanhe os custos do seu negócio.">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinamento.css') }}">
-    <script src="{{ url_for('static', filename='js/interface.js') }}" defer></script>
-</head>
-<body class="pc-app page-lista_insumos_produto">
-    <a class="pc-skip" href="#conteudo-principal">Pular para o conteúdo</a>
-    <header class="topo">
-        <div class="logo-header">
-            <img class="logo-imagem" src="{{ url_for('static', filename='img/chapeu.png') }}" alt="">
-            <div>
-                <h2 class="logo-titulo">Preço<span class="destaque">Certo</span></h2>
-                <p class="logo-sub">PRECIFICAÇÃO AFETIVA</p>
-            </div>
-        </div>
-        <a class="voltar" href="{{ url_for('home') }}">Voltar</a>
-    </header>
-
-    <main id="conteudo-principal" tabindex="-1" class="layout">
-        <div class="barra-botoes">
-            <a class="botao-menu" href="{{ url_for('home') }}"><img class="icone-menu" src="{{ url_for('static', filename='img/icone_casa.png') }}" alt="">Início</a>
-            <a class="botao-menu" href="{{ url_for('pagina_insumos') }}"><img class="icone-menu" src="{{ url_for('static', filename='img/icone_caixa.png') }}" alt="">Insumos</a>
-            <a class="botao-menu selecionado" href="{{ url_for('pagina_produtos') }}"><img class="icone-menu" src="{{ url_for('static', filename='img/icone_tocapng.png') }}" alt="">Produtos</a>
-            <a class="botao-menu" href="{{ url_for('perfil') }}"><img class="icone-menu" src="{{ url_for('static', filename='img/icone_engrenagem.png') }}" alt="">Configurações</a>
-            <div class="frase-lateral">
-                <img class="frase-imagem" src="{{ url_for('static', filename='img/folhinhapng.png') }}" alt="">
-                <p class="frase-texto">Boas escolhas hoje, melhores resultados amanhã!</p>
-            </div>
-            <img class="desenho-lateral" src="{{ url_for('static', filename='img/toca.png') }}" alt="">
-        </div>
-
-        <div class="conteudo">
+{% extends "base.html" %}
+{% from "_ui.html" import icon,field,units,actions,photo with context %}
+{% set page="lista_insumos_produto" %}{% set title="Receita do produto" %}{% set active="produtos" %}{% set mode="app" %}
+{% block content %}
+<div class="conteudo">
             <div class="cabecalho-produto">
-                <img class="imagem-produto" src="{{ url_for('static', filename=imagem) }}" alt="">
+                <img class="imagem-produto" src="{{ url_for('static', filename=imagem,v='aqua-2') }}" alt="">
                 <div class="informacoes-produto">
                     <h1 class="titulo-produto">{{ produto[1] }}</h1>
                 </div>
                 <a class="botao-principal" href="{{ url_for('adicionar_insumo_produto') }}">+ Adicionar insumo</a>
             </div>
 
-            {% with messages = get_flashed_messages(with_categories=true) %}
-                {% if messages %}
-                    <div class="mensagens" role="status">
-                        {% for category, message in messages %}
-                            <p class="mensagem {{ category }}">{{ message }}</p>
-                        {% endfor %}
-                    </div>
-                {% endif %}
-            {% endwith %}
+            
 
             <section class="cartao">
                 <h2 class="titulo-insumos">Lista de Insumos Utilizados</h2>
@@ -63,18 +20,18 @@
                     <table class="tabela-insumos-produto">
                         <thead>
                             <tr>
-                                <th>Nome do insumo</th>
-                                <th>Quantidade</th>
-                                <th>Unidade</th>
-                                <th>Custo</th>
-                                <th class="acoes">Ações</th>
+                                <th scope="col">Nome do insumo</th>
+                                <th scope="col">Quantidade</th>
+                                <th scope="col">Unidade</th>
+                                <th scope="col">Custo</th>
+                                <th scope="col" class="acoes">Ações</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for insumo in insumos %}
                             <tr>
                                 <td class="nome"><span class="rotulo">Nome do insumo</span>{{ insumo[1] }}</td>
-                                <td class="quantidade"><span class="rotulo">Quantidade</span>{{ insumo[5] }}</td>
+                                <td class="quantidade"><span class="rotulo">Quantidade</span>{{ insumo[5]|quantidade_br }}</td>
                                 <td class="unidade"><span class="rotulo">Unidade</span>{{ insumo[2] }}</td>
                                 <td class="custo"><span class="rotulo">Custo</span>R$ {{ insumo[3]|numero_br }}</td>
                                 <td class="acoes">
@@ -83,7 +40,7 @@
                                         <a class="botao-editar" href="{{ url_for('editar_insumos_produto', id_produto=produto[0], id_insumos=insumo[0]) }}">Editar</a>
                                         <form action="{{ url_for('deletar_insumos_produto', id=insumo[0], id_produto=produto[0]) }}" method="POST">
 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-                                            <button class="botao-deletar" type="submit">Deletar</button>
+                                            <button class="botao-deletar" type="submit">Excluir</button>
                                         </form>
                                     </div>
                                 </td>
@@ -97,18 +54,4 @@
                 {% endif %}
             </section>
         </div>
-    </main>
-
-    <footer>
-        <div class="logo-footer">
-            <img class="logo-rodape-imagem" src="{{ url_for('static', filename='img/chapeu.png') }}" alt="">
-            <div>
-                <h2 class="logo-titulo">Preço<span class="destaque">Certo</span></h2>
-                <p class="logo-sub">PRECIFICAÇÃO AFETIVA</p>
-            </div>
-        </div>
-        <p class="frase-footer">Precificação afetiva para negócios reais.</p>
-        <p class="copyright">© 2026 PreçoCerto</p>
-    </footer>
-</body>
-</html>
+{% endblock %}

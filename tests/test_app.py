@@ -38,7 +38,7 @@ class Assets(HTMLParser):
         for key in ('href', 'src'):
             value = attrs.get(key, '')
             if value.startswith('/static/'):
-                self.paths.append(value)
+                self.paths.append(value.split('?', 1)[0])
 
 
 class Cursor:
@@ -82,7 +82,7 @@ class AppTests(unittest.TestCase):
             self.assertIn('/login_usu', response.location)
     def test_templates_e_assets(self):
         for path in (Path(main.app.template_folder) if Path(main.app.template_folder).is_absolute() else Path(main.app.root_path) / main.app.template_folder).glob('*.html'):
-            if path.stem == 'erro': continue
+            if path.stem in ('erro', 'base') or path.stem.startswith('_'): continue
             with self.subTest(page=path.stem), main.app.test_request_context('/'):
                 main.session.update(id_usuario=1, usuario_nome='Pessoa de teste')
                 html = render_template(path.name, **contexto(path.stem))

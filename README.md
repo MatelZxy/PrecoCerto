@@ -1,8 +1,6 @@
 # PreçoCerto
 
-Aplicação Flask para organizar insumos, receitas, custos e preços de venda de pequenos negócios. Esta revisão preserva as cores creme e terracota e as ilustrações existentes.
-
-## Executar no Windows
+Aplicação Flask para organizar insumos, receitas, custos e preços de venda de pequenos negócios. A interface Aqua usa tema claro, aqua e verde-petróleo, preservando a stack Flask, o banco e as regras de precificação.
 
 ## Publicação com Supabase e Vercel
 
@@ -33,17 +31,17 @@ Os nomes `templates` e `static` devem permanecer em minúsculas, inclusive ao ho
 
 ## O que mudou
 
-- Ícone da guia com a logo original nas páginas.
+- Ícone da guia e marca com a logo adaptada para Aqua Splash nas páginas.
 - Camada visual compartilhada: foco visível, campos legíveis, espaçamento, cartões, formulários e navegação móvel.
 - Correção do cursor fechado no painel e da divisão por zero em receitas sem custo.
 - Correção das referências a imagens inexistentes e da imagem padrão no cadastro de produto.
 - Preservação da unidade ao editar insumos e do produto selecionado ao adicionar ingredientes.
 - Exclusão pelo painel usa a mesma rotina da lista e devolve os insumos ao estoque.
 - Validação de números, inclusive vírgula decimal, estoque zero, valores negativos e valores não finitos.
-- Autenticação nas páginas privadas, conferência de propriedade em ações identificadas, CSRF e validação de imagens de até 5 MB.
+- Autenticação nas páginas privadas, conferência de propriedade em ações identificadas, CSRF e validação de imagens de até 4 MB.
 - Banco configurável por ambiente, conexão por requisição, remoção de impressões de dados pessoais e PDFs gerados em memória.
 
-As fórmulas existentes de acréscimo sobre o custo foram preservadas. A expressão “margem de lucro” usada pela interface ainda representa o cálculo legado sobre o custo; esta revisão não redefine as regras financeiras do produto.
+As fórmulas existentes de acréscimo sobre o custo foram preservadas. Os campos agora explicitam “acréscimo sobre o custo” e “lucro sobre o custo”; isso esclarece o cálculo legado sem redefinir as regras financeiras do produto.
 
 ## Verificação
 
@@ -51,6 +49,15 @@ As fórmulas existentes de acréscimo sobre o custo foram preservadas. A express
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Os testes de regressão usam uma conexão simulada: verificam o comportamento do código e não comprovam persistência no Firebird. As páginas foram conferidas com dados fictícios. Consulte `VALIDACAO.md` para resultados e limitações. Não foi realizada publicação do site.
+Os testes de regressão usam uma conexão simulada: verificam o comportamento do código e não comprovam persistência no Firebird. As páginas foram conferidas com dados fictícios. Consulte `VALIDACAO.md` para resultados e limitações. A versão anterior está publicada na Vercel com Supabase. Consulte o relatório de repaginação para os testes e a publicação da versão Aqua.
 
 Referências técnicas: [arquivos enviados no Flask](https://flask.palletsprojects.com/en/stable/patterns/fileuploads/) e [configuração do Flask](https://flask.palletsprojects.com/en/stable/config/).
+
+
+## Interface Aqua — 2026-12-02
+
+As 18 telas usam `templates/base.html` e macros em `templates/_ui.html`. A fonte dos tokens de interface é `static/css/sistema.css`: cores semânticas, tipografia, espaçamento, dimensões, bordas, raios e movimento. `static/js/sistema.js` acrescenta busca local nas listagens, menu móvel acessível, confirmação de exclusão, mensagens de validação e estado de envio. Formulários e rotas continuam operando no servidor.
+
+Os estilos antigos foram preservados como referência, mas nenhuma página os carrega. Não há dependências adicionais de frontend, fonte externa, analytics, esquema de banco novo ou migração de dados. As cores dos PDFs usam `PDF_TEMA` no backend, correspondendo aos papéis dos tokens CSS.
+
+Detalhes e limites em [REPAGINACAO.md](REPAGINACAO.md).

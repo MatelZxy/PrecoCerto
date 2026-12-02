@@ -17,6 +17,16 @@ from flask import g, abort
 from werkzeug.local import LocalProxy
 from PIL import Image, UnidentifiedImageError
 
+# Correspondem aos papéis de cor de static/css/sistema.css.
+PDF_TEMA = {
+    'acao': (20, 102, 108),
+    'superficie': (255, 255, 255),
+    'fundo': (237, 248, 248),
+    'texto': (32, 52, 56),
+    'secundario': (83, 104, 109),
+    'legenda': (96, 117, 121),
+}
+
 BASE_DIR = Path(__file__).resolve().parent
 app = Flask(__name__)
 bcrypt = Bcrypt(app)
@@ -172,8 +182,18 @@ def validar_requisicao():
 
 @app.errorhandler(400)
 @app.errorhandler(413)
+@app.errorhandler(403)
+@app.errorhandler(404)
+@app.errorhandler(500)
 def formulario_invalido(error):
-    mensagem = 'O arquivo é muito grande. Envie uma imagem de até 4 MB.' if error.code == 413 else 'O formulário expirou ou está incompleto. Volte à página e tente novamente.'
+    mensagens = {
+        400: 'O formulário expirou ou está incompleto. Volte à página e tente novamente.',
+        403: 'Você não tem permissão para acessar este conteúdo.',
+        404: 'Não encontramos esta página ou este registro. Confira o endereço ou volte ao início.',
+        413: 'O arquivo é muito grande. Envie uma imagem de até 4 MB.',
+        500: 'Não foi possível concluir a solicitação agora. Tente novamente em instantes.',
+    }
+    mensagem = mensagens.get(error.code, mensagens[500])
     return render_template('erro.html', mensagem=mensagem), error.code
 
 
@@ -1155,10 +1175,10 @@ def relatorio_margem_lucro():
     pdf.add_page()
 
     # Desenha o cabeçalho do relatório.
-    pdf.set_fill_color(197, 82, 50)
+    pdf.set_fill_color(*PDF_TEMA['acao'])
     pdf.rect(0, 0, 210, 35, 'F')
 
-    pdf.set_text_color(255, 255, 255)
+    pdf.set_text_color(*PDF_TEMA['superficie'])
     pdf.set_font("Helvetica", 'B', 22)
     pdf.cell(190, 12, "PreçoCerto", new_x='LMARGIN', new_y='NEXT', align='C')
 
@@ -1168,7 +1188,7 @@ def relatorio_margem_lucro():
     pdf.ln(18)
 
     # Mostra o título do relatório.
-    pdf.set_text_color(26, 31, 36)
+    pdf.set_text_color(*PDF_TEMA['texto'])
     pdf.set_font("Helvetica", 'B', 16)
     pdf.cell(190, 10, "Relatório de Produtos", new_x='LMARGIN', new_y='NEXT', align='C')
 
@@ -1176,7 +1196,7 @@ def relatorio_margem_lucro():
     data_atual = datetime.now(ZoneInfo(os.environ.get('APP_TIMEZONE', 'America/Sao_Paulo'))).strftime('%d/%m/%Y')
 
     pdf.set_font("Helvetica", '', 10)
-    pdf.set_text_color(100, 100, 100)
+    pdf.set_text_color(*PDF_TEMA['secundario'])
     pdf.cell(190, 8, f"Data de emissão: {data_atual}", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(10)
@@ -1185,8 +1205,8 @@ def relatorio_margem_lucro():
     def cabecalho_tabela():
         pdf.set_x(20)
 
-        pdf.set_fill_color(197, 82, 50)
-        pdf.set_text_color(255, 255, 255)
+        pdf.set_fill_color(*PDF_TEMA['acao'])
+        pdf.set_text_color(*PDF_TEMA['superficie'])
         pdf.set_font("Helvetica", 'B', 10)
 
         pdf.cell(80, 12, "Produto", border=1, align='C', fill=True)
@@ -1208,11 +1228,11 @@ def relatorio_margem_lucro():
             pdf.set_font("Helvetica", '', 10)
 
         if i % 2 == 0:
-            pdf.set_fill_color(253, 247, 237)
+            pdf.set_fill_color(*PDF_TEMA['fundo'])
         else:
-            pdf.set_fill_color(255, 255, 255)
+            pdf.set_fill_color(*PDF_TEMA['superficie'])
 
-        pdf.set_text_color(26, 31, 36)
+        pdf.set_text_color(*PDF_TEMA['texto'])
         pdf.set_x(20)
 
         # Ajusta o texto e formata os valores.
@@ -1232,8 +1252,8 @@ def relatorio_margem_lucro():
     pdf.ln(8)
 
     pdf.set_x(20)
-    pdf.set_fill_color(253, 247, 237)
-    pdf.set_text_color(197, 82, 50)
+    pdf.set_fill_color(*PDF_TEMA['fundo'])
+    pdf.set_text_color(*PDF_TEMA['acao'])
     pdf.set_font("Helvetica", 'B', 12)
 
     pdf.cell(
@@ -1246,7 +1266,7 @@ def relatorio_margem_lucro():
 
     # Adiciona uma mensagem no final do relatório.
     pdf.ln(10)
-    pdf.set_text_color(120, 120, 120)
+    pdf.set_text_color(*PDF_TEMA['legenda'])
     pdf.set_font("Helvetica", 'I', 9)
     pdf.cell(
         190, 10,
@@ -1293,10 +1313,10 @@ def relatorio_valor():
     pdf.add_page()
 
     # Desenha o cabeçalho do relatório.
-    pdf.set_fill_color(197, 82, 50)
+    pdf.set_fill_color(*PDF_TEMA['acao'])
     pdf.rect(0, 0, 210, 35, 'F')
 
-    pdf.set_text_color(255, 255, 255)
+    pdf.set_text_color(*PDF_TEMA['superficie'])
     pdf.set_font("Helvetica", 'B', 22)
     pdf.cell(190, 12, "PreçoCerto", new_x='LMARGIN', new_y='NEXT', align='C')
 
@@ -1306,7 +1326,7 @@ def relatorio_valor():
     pdf.ln(18)
 
     # Mostra o título do relatório.
-    pdf.set_text_color(26, 31, 36)
+    pdf.set_text_color(*PDF_TEMA['texto'])
     pdf.set_font("Helvetica", 'B', 16)
     pdf.cell(190, 10, "Relatório de Valores", new_x='LMARGIN', new_y='NEXT', align='C')
 
@@ -1314,7 +1334,7 @@ def relatorio_valor():
     data_atual = datetime.now(ZoneInfo(os.environ.get('APP_TIMEZONE', 'America/Sao_Paulo'))).strftime('%d/%m/%Y')
 
     pdf.set_font("Helvetica", '', 10)
-    pdf.set_text_color(100, 100, 100)
+    pdf.set_text_color(*PDF_TEMA['secundario'])
     pdf.cell(190, 8, f"Data de emissão: {data_atual}", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(10)
@@ -1323,8 +1343,8 @@ def relatorio_valor():
     def cabecalho_tabela():
         pdf.set_x(20)
 
-        pdf.set_fill_color(197, 82, 50)
-        pdf.set_text_color(255, 255, 255)
+        pdf.set_fill_color(*PDF_TEMA['acao'])
+        pdf.set_text_color(*PDF_TEMA['superficie'])
         pdf.set_font("Helvetica", 'B', 10)
 
         pdf.cell(100, 12, "Produto", border=1, align='C', fill=True)
@@ -1345,11 +1365,11 @@ def relatorio_valor():
             pdf.set_font("Helvetica", '', 10)
 
         if i % 2 == 0:
-            pdf.set_fill_color(253, 247, 237)
+            pdf.set_fill_color(*PDF_TEMA['fundo'])
         else:
-            pdf.set_fill_color(255, 255, 255)
+            pdf.set_fill_color(*PDF_TEMA['superficie'])
 
-        pdf.set_text_color(26, 31, 36)
+        pdf.set_text_color(*PDF_TEMA['texto'])
         pdf.set_x(20)
 
         # Ajusta o texto e formata o preço.
@@ -1367,8 +1387,8 @@ def relatorio_valor():
     pdf.ln(8)
 
     pdf.set_x(20)
-    pdf.set_fill_color(253, 247, 237)
-    pdf.set_text_color(197, 82, 50)
+    pdf.set_fill_color(*PDF_TEMA['fundo'])
+    pdf.set_text_color(*PDF_TEMA['acao'])
     pdf.set_font("Helvetica", 'B', 12)
 
     pdf.cell(
@@ -1381,7 +1401,7 @@ def relatorio_valor():
 
     # Adiciona uma mensagem no final do relatório.
     pdf.ln(10)
-    pdf.set_text_color(120, 120, 120)
+    pdf.set_text_color(*PDF_TEMA['legenda'])
     pdf.set_font("Helvetica", 'I', 9)
     pdf.cell(
         190, 10,
@@ -1427,10 +1447,10 @@ def relatorio_insumos():
     pdf.add_page()
 
     # CABEÇALHO
-    pdf.set_fill_color(197, 82, 50)
+    pdf.set_fill_color(*PDF_TEMA['acao'])
     pdf.rect(0, 0, 210, 35, 'F')
 
-    pdf.set_text_color(255, 255, 255)
+    pdf.set_text_color(*PDF_TEMA['superficie'])
     pdf.set_font("Helvetica", 'B', 22)
     pdf.cell(190, 12, "PreçoCerto", new_x='LMARGIN', new_y='NEXT', align='C')
 
@@ -1440,7 +1460,7 @@ def relatorio_insumos():
     pdf.ln(18)
 
     # TÍTULO
-    pdf.set_text_color(26, 31, 36)
+    pdf.set_text_color(*PDF_TEMA['texto'])
     pdf.set_font("Helvetica", 'B', 16)
     pdf.cell(190, 10, "Relatório de Insumos", new_x='LMARGIN', new_y='NEXT', align='C')
 
@@ -1448,7 +1468,7 @@ def relatorio_insumos():
     data_atual = datetime.now(ZoneInfo(os.environ.get('APP_TIMEZONE', 'America/Sao_Paulo'))).strftime('%d/%m/%Y')
 
     pdf.set_font("Helvetica", '', 10)
-    pdf.set_text_color(100, 100, 100)
+    pdf.set_text_color(*PDF_TEMA['secundario'])
     pdf.cell(190, 8, f"Data de emissão: {data_atual}", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(10)
@@ -1456,8 +1476,8 @@ def relatorio_insumos():
     # CABEÇALHO DA TABELA
     def cabecalho_tabela():
         pdf.set_x(20)
-        pdf.set_fill_color(197, 82, 50)
-        pdf.set_text_color(255, 255, 255)
+        pdf.set_fill_color(*PDF_TEMA['acao'])
+        pdf.set_text_color(*PDF_TEMA['superficie'])
         pdf.set_font("Helvetica", 'B', 10)
 
         pdf.cell(65, 12, "Insumo", border=1, align='C', fill=True)
@@ -1479,11 +1499,11 @@ def relatorio_insumos():
             pdf.set_font("Helvetica", '', 10)
 
         if i % 2 == 0:
-            pdf.set_fill_color(253, 247, 237)
+            pdf.set_fill_color(*PDF_TEMA['fundo'])
         else:
-            pdf.set_fill_color(255, 255, 255)
+            pdf.set_fill_color(*PDF_TEMA['superficie'])
 
-        pdf.set_text_color(26, 31, 36)
+        pdf.set_text_color(*PDF_TEMA['texto'])
         pdf.set_x(20)
 
         nome = str(insumo[0])
@@ -1516,8 +1536,8 @@ def relatorio_insumos():
 
     pdf.ln(8)
     pdf.set_x(20)
-    pdf.set_fill_color(253, 247, 237)
-    pdf.set_text_color(197, 82, 50)
+    pdf.set_fill_color(*PDF_TEMA['fundo'])
+    pdf.set_text_color(*PDF_TEMA['acao'])
     pdf.set_font("Helvetica", 'B', 12)
 
     pdf.cell(
@@ -1530,7 +1550,7 @@ def relatorio_insumos():
 
     # RODAPÉ
     pdf.ln(10)
-    pdf.set_text_color(120, 120, 120)
+    pdf.set_text_color(*PDF_TEMA['legenda'])
     pdf.set_font("Helvetica", 'I', 9)
     pdf.cell(
         190, 10,

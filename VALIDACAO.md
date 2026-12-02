@@ -29,3 +29,20 @@ O registro anterior descreve a etapa inicial. As pastas `templates` e `static` f
 Foi criada uma organização própria PreçoCerto no plano gratuito e, pelo usuário, o projeto Supabase PrecoCerto na região São Paulo. O editor SQL confirmou as sete tabelas no schema privado `precocerto`, com a opção de RLS ativada. O Radar de Preço não foi modificado.
 
 A Vercel concluiu a implantação desse commit com estado `READY`. Ainda falta configurar o segredo `PGPASSWORD` e então verificar cadastro, login, persistência, estoque, fotos e relatórios com o banco real. A implantação pronta não comprova a conclusão desses fluxos. A autorização do conector Supabase continua limitada à organização antiga; a criação das tabelas foi realizada pelo painel autorizado do novo projeto.
+
+
+## Verificação final em produção pelo navegador
+
+Publicação verificada em https://precocerto-rho.vercel.app, com o código do commit d1c392d978b65b707dfa10f68f383e18c30d4b73 e implantação dpl_8AFmnZ3MX6beeSfC3QZtv4MMo7Jh. Este resultado atualiza as pendências das etapas anteriores preservadas acima.
+
+Cadastro, login, saída e novo login foram concluídos no Chrome com uma conta sintética. Foram verificados persistência no Supabase, cadastro de insumo e produto, associação da receita, redução de estoque, edição do preço do insumo, histórico e download dos três relatórios PDF.
+
+O erro HTTP 500 inicial foi corrigido adicionando a CA oficial do Supabase à cadeia de confiança TLS, mantendo validação obrigatória de certificado e hostname. Alterar o insumo para R$ 12,00 recalculou o custo do produto de teste para R$ 26,00, usando 0,5 kg e R$ 20,00 de mão de obra. Valores e histórico foram exibidos no formato brasileiro e horário de São Paulo. A suíte local final passou com 23 testes.
+
+Limites: upload de fotos e exclusões destrutivas não foram testados em produção. Os dados e fotos do Firebird local não foram migrados. Os registros sintéticos de validação permanecem separados dos dados locais. Esta verificação não equivale a auditoria completa de segurança, acessibilidade ou desempenho.
+
+## Repaginação Aqua — 2026-12-02
+
+O pedido posterior substitui a preservação de creme/terracota por uma identidade clara baseada em Aqua Splash. As 18 páginas agora usam uma estrutura e um design system compartilhados. A logo e a imagem de produto sem foto foram regeneradas a pedido do usuário e aplicadas aos componentes e recursos padrão.
+
+26 testes automatizados aprovados; 90 cenários finais no navegador (18 páginas em cinco larguras) sem overflow da janela, imagens quebradas, controles sem nome, título principal ausente/duplicado ou estilos antigos carregados. O fluxo de formulários foi exercitado com banco local isolado, sem substituir ou excluir dados do Supabase. Cálculos, rotas e módulos de persistência foram comparados com a versão anterior. Veja `REPAGINACAO.md` para os cenários, referências e limites específicos desta versão.

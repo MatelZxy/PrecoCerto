@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.env
+.vercel/
+public/
+*.FDB
+*.fdb
+static/uploads/*
+!static/uploads/.gitkeep
+relatorio_*.pdf

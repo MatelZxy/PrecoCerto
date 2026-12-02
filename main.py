@@ -1,20 +1,176 @@
 from flask import Flask, render_template, request, flash, redirect, url_for, session, send_file
 import fdb
+from database import connect as connect_postgres
 from flask_bcrypt import Bcrypt
 from fpdf import FPDF
 
 
+from pathlib import Path
+from io import BytesIO
+import os
+import secrets
+import math
+from flask import g, abort
+from werkzeug.local import LocalProxy
+from PIL import Image, UnidentifiedImageError
+
+BASE_DIR = Path(__file__).resolve().parent
 app = Flask(__name__)
 bcrypt = Bcrypt(app)
-app.config['SECRET_KEY'] = 'Aqui_e_a_chave_da_turma_a'
+app.config.update(
+    SECRET_KEY=os.environ.get('SECRET_KEY') or secrets.token_hex(32),
+    MAX_CONTENT_LENGTH=4 * 1024 * 1024,
+    SESSION_COOKIE_SECURE=bool(os.environ.get('VERCEL')),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+)
 
-# CONEXÃO COM O BANCO
-host = 'localhost'
-database = r'C:\Users\mathe\Downloads\PrecoCerto\BANCO.FDB'
-user = 'SYSDBA'
-password = 'sysdba'
 
-con = fdb.connect(host=host, database=database, user=user, password=password)
+def get_db():
+    # Uma conexão por requisição; o banco só é aberto quando necessário.
+    if 'db' not in g and (os.environ.get('DATABASE_URL') or os.environ.get('PGHOST')):
+        g.db = connect_postgres(os.environ.get('DATABASE_URL'))
+    if 'db' not in g:
+        client = os.environ.get('FIREBIRD_CLIENT')
+        if client:
+            fdb.load_api(client)
+        g.db = fdb.connect(
+            host=os.environ.get('DB_HOST', 'localhost'),
+            database=os.environ.get('DB_PATH', str(BASE_DIR / 'BANCO.FDB')),
+            user=os.environ.get('DB_USER', 'SYSDBA'),
+            password=os.environ.get('DB_PASSWORD', ''),
+            charset='UTF8',
+        )
+    return g.db
+
+
+con = LocalProxy(get_db)
+
+
+@app.teardown_appcontext
+def close_db(error=None):
+    connection = g.pop('db', None)
+    if connection is not None:
+        try:
+            connection.rollback()
+        finally:
+            connection.close()
+
+
+def csrf_token():
+    if '_csrf' not in session:
+        session['_csrf'] = secrets.token_urlsafe(32)
+    return session['_csrf']
+
+
+app.jinja_env.globals['csrf_token'] = csrf_token
+
+
+def numero(valor):
+    # Aceita o formato brasileiro e rejeita NaN/infinito antes de chegar ao SQL.
+    texto = str(valor).strip().replace('R$', '').replace(' ', '')
+    if ',' in texto:
+        texto = texto.replace('.', '').replace(',', '.')
+    resultado = float(texto)
+    if not math.isfinite(resultado):
+        raise ValueError('Número inválido')
+    return resultado
+
+
+def salvar_foto(arquivo, nome):
+    arquivo.seek(0)
+    with Image.open(arquivo) as imagem:
+        imagem.thumbnail((1600, 1600))
+        data = BytesIO()
+        imagem.convert('RGB').save(data, 'JPEG', quality=88)
+    if (os.environ.get('DATABASE_URL') or os.environ.get('PGHOST')):
+        cursor = con.cursor()
+        try:
+            cursor.execute("""INSERT INTO arquivos (caminho, id_usuario, dados) VALUES (?, ?, ?)
+                ON CONFLICT (caminho) DO UPDATE SET dados = EXCLUDED.dados
+                WHERE arquivos.id_usuario = EXCLUDED.id_usuario""",
+                ('uploads/' + nome, session['id_usuario'], data.getvalue()))
+        finally:
+            cursor.close()
+    else:
+        destino = Path(app.static_folder) / 'uploads'
+        destino.mkdir(parents=True, exist_ok=True)
+        (destino / nome).write_bytes(data.getvalue())
+
+
+def imagem_disponivel(caminho, padrao):
+    if (os.environ.get('DATABASE_URL') or os.environ.get('PGHOST')):
+        cursor = con.cursor()
+        try:
+            cursor.execute('SELECT 1 FROM arquivos WHERE caminho = ? AND id_usuario = ?',
+                           (caminho, session['id_usuario']))
+            return caminho if cursor.fetchone() else padrao
+        finally:
+            cursor.close()
+    return caminho if (Path(app.static_folder) / caminho).is_file() else padrao
+
+
+@app.before_request
+def validar_requisicao():
+    publicos = {'index', 'cadastro_usu', 'cadastrar', 'login_usu', 'static'}
+    if request.endpoint == 'static' and request.view_args.get('filename', '').startswith('uploads/') and (os.environ.get('DATABASE_URL') or os.environ.get('PGHOST')):
+        if 'id_usuario' not in session:
+            abort(404)
+        cursor = con.cursor()
+        try:
+            cursor.execute('SELECT dados FROM arquivos WHERE caminho = ? AND id_usuario = ?',
+                           (request.view_args['filename'], session['id_usuario']))
+            arquivo = cursor.fetchone()
+            if not arquivo:
+                abort(404)
+            resposta = send_file(BytesIO(bytes(arquivo[0])), mimetype='image/jpeg', max_age=0)
+            resposta.headers['Cache-Control'] = 'private, no-store'
+            return resposta
+        finally:
+            cursor.close()
+
+    if request.endpoint and request.endpoint not in publicos and 'id_usuario' not in session:
+        return redirect(url_for('login_usu'))
+    if request.method == 'POST':
+        token = session.get('_csrf', '')
+        recebido = request.form.get('_csrf', '')
+        if not token or not secrets.compare_digest(token, recebido):
+            abort(400, description='O formulário expirou. Recarregue a página e tente novamente.')
+        try:
+            campos = ('mao-de-obra', 'mao_obra', 'custo_unitario', 'estoque', 'lucro', 'preco', 'quantidade')
+            for campo in campos:
+                if campo in request.form:
+                    valor = numero(request.form[campo])
+                    if valor < 0 or (campo in ('custo_unitario', 'preco', 'quantidade') and valor <= 0):
+                        raise ValueError('Informe um valor válido e não negativo.')
+            for campo in ('unidade', 'unidade_uso'):
+                if campo in request.form and request.form[campo] not in ('1', '2', '3', '4', '5'):
+                    raise ValueError('Selecione uma unidade válida.')
+            for campo in ('foto_perfil', 'foto_produto'):
+                arquivo = request.files.get(campo)
+                if arquivo and arquivo.filename:
+                    with Image.open(arquivo) as imagem:
+                        if imagem.format not in ('JPEG', 'PNG', 'WEBP'):
+                            raise ValueError('Envie uma imagem JPG, PNG ou WebP.')
+                        imagem.verify()
+                    arquivo.seek(0)
+        except (ValueError, OSError, UnidentifiedImageError, Image.DecompressionBombError):
+            flash('Confira os números, a unidade e a imagem enviada. Use valores válidos e imagens JPG, PNG ou WebP.', 'erro')
+            destinos = {'cadastrar': 'cadastro_usu', 'cadastrar_insumo': 'adicionar_insumo',
+                        'cadastrar_produto': 'adicionar_produto', 'editar_perfil': 'editar_perfil',
+                        'editar_insumo': 'editar_insumo', 'editar_produto': 'editar_produto',
+                        'editar_insumos_produto': 'editar_insumos_produto',
+                        'inserir_insumos_produto': 'pesquisa_insumos'}
+            destino = destinos.get(request.endpoint, 'home')
+            args = request.view_args if destino == request.endpoint else {}
+            return redirect(url_for(destino, **(args or {})))
+
+
+@app.errorhandler(400)
+@app.errorhandler(413)
+def formulario_invalido(error):
+    mensagem = 'O arquivo é muito grande. Envie uma imagem de até 4 MB.' if error.code == 413 else 'O formulário expirou ou está incompleto. Volte à página e tente novamente.'
+    return render_template('erro.html', mensagem=mensagem), error.code
 
 
 @app.route('/')  # ROTA INCIAL - LANDING PAGE
@@ -30,22 +186,17 @@ def cadastro_usu():
 
 # VERIFICAR SENHA FORTE
 def senha_forte(senha):
-    if len(senha) < 8:  # senha menor que 8 digitos
-        return False
-    if senha.islower():  # letra minuscula
-        return False
-    if senha.isalpha():  # caracter especial
-        return False
-    if senha.isdigit():  # digitos
-        return False
-    else:
-        return True
+    return (8 <= len(senha.encode('utf-8')) <= 72
+            and any(c.isupper() for c in senha)
+            and any(c.islower() for c in senha)
+            and any(c.isdigit() for c in senha)
+            and any(not c.isalnum() and not c.isspace() for c in senha))
 
 
 @app.route('/cadastrar', methods=['POST'])  # ROTA QUE REALIZA O CADASTRO
 def cadastrar():
     nome = request.form['nome'].strip().lower()
-    email = request.form['email']
+    email = request.form['email'].strip().lower()
     senha = request.form['senha']
     mao_obra = request.form['mao-de-obra']
 
@@ -57,7 +208,7 @@ def cadastrar():
         flash("Mão de obra não informada!")
         return redirect(url_for('cadastro_usu'))
 
-    mao_obra = float(mao_obra)  # CONVERSÃO DE STRING PARA NÚMERO
+    mao_obra = numero(mao_obra)  # CONVERSÃO DE STRING PARA NÚMERO
 
     # SE A SENHA INSERIDA NÃO ATINGIR TODOS OS REQUISITOS PARA SENHA FORTE
     if not senha_forte(senha):
@@ -72,7 +223,7 @@ def cadastrar():
         # SELECIONA O USUARIO QUE POSSUI ESTE EMAIL DIGITADO
         cursor.execute("""SELECT 1
                           FROM usuario u
-                          WHERE email = ?""", (email,))
+                          WHERE LOWER(email) = ?""", (email,))
 
         # CONFERFE SE JÁ TEM ESTE EMAIL CADASTRADO E PEGA SOMENTE ELE
         confere_email = cursor.fetchone()
@@ -108,7 +259,7 @@ def cadastrar():
 
 
     except Exception as e:  # SE ACONTECER ALGUM ERRO
-        flash(f"Ocorreu um error -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         con.rollback()  # CANCELA AS MODIFICAÇÕES QUE CAUSARIAM ERRO
         return redirect(url_for('cadastro_usu'))
 
@@ -122,7 +273,7 @@ def login_usu():
     if request.method == 'GET':  # SE A PÁGINA DE LOGIN FOI ACESSADA
         return render_template('login.html')
 
-    email = request.form['email']
+    email = request.form['email'].strip().lower()
     senha = request.form['senha']
 
     cursor = con.cursor()  # ABRINDO O CURSOR
@@ -130,7 +281,7 @@ def login_usu():
         # SELECIONA OS DADOS QUE PERTENCEM AO EMAIL INSERIDO
         cursor.execute("""SELECT id_usuario, nome, senha, tentativas
                           FROM usuario u
-                          WHERE u.email = ? """, (email,))
+                          WHERE LOWER(u.email) = ? """, (email,))
 
         # CONFERFE SE JÁ TEM ESTES DADOS DE USUÁRIO CADASTRADO E PEGA SOMENTE ELE
         usuario = cursor.fetchone()
@@ -158,6 +309,7 @@ def login_usu():
 
                 con.commit()  # SALVA AS INFORMAÇÕES
 
+                session.clear()
                 session['id_usuario'] = id_usuario  # GUARDA O ID DOS USUÁRIOS LOGADOS
                 session['usuario_nome'] = nome  # GUARDA O NOME DOS USUÁRIOS LOGADOS
 
@@ -182,7 +334,7 @@ def login_usu():
         return render_template('login.html')
 
     except Exception as e:  # SE ACONTECER ALGUM ERRO
-        flash(f"Ocorreu um error -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         con.rollback()  # CANCELA AS MODIFICAÇÕES QUE CAUSARIAM ERRO
         return redirect(url_for('login_usu'))
     finally:
@@ -214,12 +366,7 @@ def perfil():
 
         # Procura a foto do perfil do usuário.
         imagem = f'uploads/perfil{id_usuario}.jpg'
-        try:
-            arquivo = open(f'static/{imagem}')
-            arquivo.close()
-        except:
-            # Usa uma imagem padrão quando não há foto.
-            imagem = 'img/icone_perfil.png'
+        imagem = imagem_disponivel(imagem, 'img/icone_perfil.png')
 
         return render_template('perfil.html', usuario=usuario,
                                nome=nome,
@@ -233,7 +380,7 @@ def perfil():
 
 
     except Exception as e:  # SE ACONTECER ALGUM ERRO
-        flash(f'Ocorreu um erro -> {e}')
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('home'))
 
     finally:
@@ -243,7 +390,9 @@ def perfil():
 # ROTA QUE DIRECIONA PARA A PÁGINA EDITAR PERFIL
 @app.route('/editar_perfil/<int:id>', methods=['GET', 'POST'])
 def editar_perfil(id):
-    print('1 entrei ')
+    if id != session['id_usuario']:
+        abort(403)
+
     cursor = con.cursor()
     try:
         # SELECIONA OS DADOS QUE PERTENCEM AQUELE ID DE USUÁRIO
@@ -253,7 +402,6 @@ def editar_perfil(id):
 
         # CONFERFE SE JÁ TEM ESTE USUÁRIO CADASTRADO E PEGA SOMENTE ELE
         usuario = cursor.fetchone()
-        print('2 ', usuario)
 
         if not usuario:  # SE ESTE USUÁRIO NÃO EXISTIR
             flash('Usuário não encontrado')
@@ -265,18 +413,15 @@ def editar_perfil(id):
         # ENVIO DOS DADOS INSERIDOS
         if request.method == 'POST':
             nome = request.form['nome'].strip().lower()
-            email = request.form['email']
+            email = request.form['email'].strip().lower()
             nova_senha = request.form['senha'].strip()
             mao_obra = request.form['mao_obra']
-            print('3')
 
             if not nome:
                 flash("O campo nome não pode estar vazio")
-                print(4)
+
                 return redirect(url_for('editar_perfil', id=id_usuario))
 
-
-            print('4,5', id_usuario)
             # SELECIONA AS SENHAS ANTIGAS DO USUÁRIO (da mais recente pra mais antiga)
             cursor.execute("""SELECT first 3 senha
                               FROM senhas_utilizadas
@@ -286,44 +431,41 @@ def editar_perfil(id):
 
             # CONFERE E PEGA TODAS AS SENHAS QUE PERTENCEM AO USUÁRIO
             senhas_antigas = cursor.fetchall()
-            print(senhas_antigas)
-            print('5')
+
+
             # VERIFICAÇÃO DAS 3 ÚLTIMAS SENHAS
             #contador = 0  # CONTROLE DE QUANTAS SENHAS FORAM VERIFICADAS
 
             # SELECIONA O USUARIO QUE POSSUI ESTE NOVO EMAIL DIGITADO
             cursor.execute("""SELECT id_usuario
                               FROM usuario
-                              WHERE email = ? """, (email,))
+                              WHERE LOWER(email) = ? """, (email,))
 
             # CONFERFE SE JÁ TEM ESTE EMAIL CADASTRADO E PEGA SOMENTE ELE
             email_ja_cadastrado = cursor.fetchone()
-            print('10')
 
             if email_ja_cadastrado:  # SE JA TIVER ESTE EMAIL CADASTRADO EM ALGUM USUÁRIO
                 if email_ja_cadastrado[0] != id_usuario:  # SE ESSE EMAIL PERTENCE A UM ID DIFERENTE DESTE USUÁRIO
                     flash('Erro: Email já utilizado por outro usuário')
-                    print('11')
+
                     return redirect(url_for('editar_perfil', id=id_usuario))
 
             # ANALISA UMA SENHA ANTIGA POR VEZ, ENTRE TODAS AS VERIFICADAS
             for senha_antiga in senhas_antigas:
-                print('6')
 
                     # VERIFICA SE A NOVA SENHA É IGUAL A UMA DAS QUE FORAM CADASTRADAS
                 if bcrypt.check_password_hash(senha_antiga[0], nova_senha):
                     flash('Você não pode usar uma das últimas 3 senhas.')
-                    print('7')
+
                     return redirect(url_for('editar_perfil', id=id_usuario))
 
 
 
             # GUARDA A SENHA ATUAL NA TABELA
-            cursor.execute("""
-                           INSERT INTO senhas_utilizadas (id_usuario, senha)
-                           VALUES (?, ?)""", (id_usuario, senha_atual))
-            print('9')
-
+            if nova_senha:
+                cursor.execute("""
+                               INSERT INTO senhas_utilizadas (id_usuario, senha)
+                               VALUES (?, ?)""", (id_usuario, senha_atual))
 
             if nova_senha == "":
                 senha_hash = senha_atual
@@ -331,7 +473,6 @@ def editar_perfil(id):
                 if not senha_forte(nova_senha):
                     flash("Senha fraca")
                     return redirect(url_for('perfil'))
-                print('12')
 
                 # GERA CRIPITOGRAFIA DA NOVA SENHA
                 senha_hash = bcrypt.generate_password_hash(nova_senha).decode('utf-8')
@@ -345,7 +486,6 @@ def editar_perfil(id):
                                where id_usuario = ?""", (nome, email, senha_hash, mao_obra, id))
 
             session['usuario_nome'] = nome
-            print('13')
 
             con.commit()  # SALVA AS INFORMAÇÕES
 
@@ -354,19 +494,15 @@ def editar_perfil(id):
             # Pega e salva a nova foto enviada no formulário.
             foto_perfil = request.files.get('foto_perfil')
             if foto_perfil and foto_perfil.filename:
-                foto_perfil.save(f'static/uploads/perfil{id_usuario}.jpg')
+                salvar_foto(foto_perfil, f'perfil{id_usuario}.jpg')
 
+            con.commit()
             flash("Usuário editado com sucesso")
             return redirect(url_for('perfil'))
 
         # Procura a foto atual para mostrar na tela.
         imagem = f'uploads/perfil{id_usuario}.jpg'
-        try:
-            arquivo = open(f'static/{imagem}')
-            arquivo.close()
-        except:
-            # Usa uma imagem padrão quando não há foto.
-            imagem = 'img/icone_perfil.png'
+        imagem = imagem_disponivel(imagem, 'img/icone_perfil.png')
 
 
 
@@ -377,7 +513,7 @@ def editar_perfil(id):
 
     except Exception as e:  # SE ACONTECER ALGUM ERRO
         con.rollback()  # CANCELA AS INFORMAÇÕES
-        flash(f"Ocorreu um error -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('perfil'))
 
 
@@ -396,8 +532,6 @@ def home():
         return redirect(url_for('login_usu'))
 
     id_usuario = session['id_usuario']
-
-    print("ID USUÁRIO:", id_usuario)
 
     cursor = con.cursor()
 
@@ -421,8 +555,6 @@ def home():
     """, (id_usuario,))
 
     insumos = cursor.fetchall()
-
-    print("INSUMOS:", insumos)
 
     # BUSCAR OS 5 PRODUTOS MAIS RECENTES
     cursor.execute("""
@@ -469,11 +601,6 @@ def home():
     # Soma um para cada insumo encontrado.
     for quantidade in quantidades:
         total_insumo += 1
-
-    cursor.close()
-
-
-
 
     cursor.execute("""
         SELECT id_produto FROM produtos
@@ -538,8 +665,8 @@ def cadastrar_insumo():
 
     nome = request.form['nome'].strip().lower()
     unidade = int(request.form['unidade'])
-    custo_unitario = float(request.form['custo_unitario'])
-    estoque = float(request.form['estoque'])
+    custo_unitario = numero(request.form['custo_unitario'])
+    estoque = numero(request.form['estoque'])
 
 
 #CADASTRO DE INSUMO
@@ -548,11 +675,9 @@ def cadastrar_insumo():
         flash("O campo nome não pode estar vazio")
         return redirect(url_for('adicionar_insumo'))
 
-    if not estoque:
+    if estoque < 0:
         flash("Estoque não informado!")
         return redirect(url_for('adicionar_insumo'))
-
-    print('4')
 
     if custo_unitario <= 0:
         flash("Custo unitário não pode ter um valor negativo!")
@@ -561,25 +686,21 @@ def cadastrar_insumo():
     if estoque < 0:
         flash("Estoque não pode ter um valor negativo!")
         return redirect(url_for('adicionar_insumo'))
-    print('5')
 
     cursor = con.cursor()
 
     try:
-        print('6')
+
         cursor.execute("""SELECT 1
                           FROM insumos
                           WHERE nome = ? AND id_usuario = ?""",
                        (nome, id_usuario))
-        print('7')
 
         insumos = cursor.fetchone()
-        print(insumos)
 
         if insumos:
             flash("Erro: Insumo já cadastrado")
             return redirect(url_for('adicionar_insumo'))
-        print('8')
 
         cursor.execute("""INSERT INTO insumos
                           (nome, unidade, custo_unitario, estoque, id_usuario)
@@ -587,13 +708,12 @@ def cadastrar_insumo():
                        (nome, unidade, custo_unitario, estoque, id_usuario))
 
         con.commit()
-        print('9')
 
         flash("Insumo cadastrado com sucesso")
         return redirect(url_for('pagina_insumos'))
 
     except Exception as e:
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         con.rollback()
         return redirect(url_for('adicionar_insumo'))
 
@@ -604,7 +724,7 @@ def cadastrar_insumo():
 
 @app.route('/adicionar_produto')
 def adicionar_produto():
-    return render_template("adicionar_produto.html")
+    return render_template("adicionar_produto.html", imagem="img/imagem-produto-sem.jpg")
 
 
 @app.route('/cadastrar_produto', methods=['POST'])
@@ -617,8 +737,8 @@ def cadastrar_produto():
     id_usuario = session['id_usuario']
 
     nome = request.form['nome'].strip().lower()
-    margem_lucro = float(request.form['lucro'])
-    preco = float(request.form['preco'])
+    margem_lucro = numero(request.form['lucro'])
+    preco = numero(request.form['preco'])
 
     if margem_lucro < 0:
         flash("Margem de lucro não pode ter um valor negativo!")
@@ -658,7 +778,7 @@ def cadastrar_produto():
         foto_produto = request.files.get('foto_produto')
 
         if foto_produto and foto_produto.filename:
-            foto_produto.save(f'static/uploads/produto{id_produto}.jpg')
+            salvar_foto(foto_produto, f'produto{id_produto}.jpg')
 
         con.commit()
 
@@ -669,7 +789,7 @@ def cadastrar_produto():
 
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('adicionar_produto'))
 
     finally:
@@ -743,8 +863,8 @@ def editar_insumo(id):
 
             nome = request.form['nome'].strip().lower()
             unidade = int(request.form['unidade'])
-            custo_unitario = float(request.form['custo_unitario'])
-            estoque = float(request.form['estoque'])
+            custo_unitario = numero(request.form['custo_unitario'])
+            estoque = numero(request.form['estoque'])
 
             if not nome:
                 flash("O nome não pode estar vazio!")
@@ -797,7 +917,7 @@ def editar_insumo(id):
 
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('pagina_insumos'))
 
     finally:
@@ -849,7 +969,7 @@ def historico_insumo(id):
         )
 
     except Exception as e:
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('pagina_insumos'))
 
     finally:
@@ -861,6 +981,10 @@ def deletar_insumo_home(id):
     cursor = con.cursor()
 
     try:
+        cursor.execute('SELECT 1 FROM insumos WHERE id_insumos = ? AND id_usuario = ?', (id, session['id_usuario']))
+        if not cursor.fetchone():
+            return render_template('erro.html', mensagem='Registro não encontrado.'), 404
+
         cursor.execute("""SELECT 1 FROM insumos_utilizado
                           WHERE id_insumos = ?""", (id,))
 
@@ -878,7 +1002,7 @@ def deletar_insumo_home(id):
 
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for("home"))
 
     finally:
@@ -890,6 +1014,10 @@ def deletar_insumo(id):
     cursor = con.cursor()
 
     try:
+        cursor.execute('SELECT 1 FROM insumos WHERE id_insumos = ? AND id_usuario = ?', (id, session['id_usuario']))
+        if not cursor.fetchone():
+            return render_template('erro.html', mensagem='Registro não encontrado.'), 404
+
         cursor.execute("""SELECT 1 FROM insumos_utilizado
                           WHERE id_insumos = ?""", (id,))
 
@@ -907,7 +1035,7 @@ def deletar_insumo(id):
 
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for("pagina_insumos"))
 
     finally:
@@ -924,7 +1052,7 @@ def pesquisa_insumos():
 
     id_usuario = session['id_usuario']
     cursor = con.cursor()
-    nome = request.form.get('nome', '').strip().lower()
+    nome = request.values.get('nome', '').strip().lower()
 
     try:
 
@@ -940,7 +1068,7 @@ def pesquisa_insumos():
                    END,
                    custo_unitario, estoque, unidade
             FROM insumos
-            WHERE id_usuario = ? AND nome LIKE ?
+            WHERE id_usuario = ? AND LOWER(nome) LIKE ?
             ORDER BY id_insumos DESC
         """, (id_usuario, f'%{nome}%'))
 
@@ -952,7 +1080,7 @@ def pesquisa_insumos():
         return render_template('pesquisa_insumo.html', insumos=insumos)
 
     except Exception as e:
-        flash(f'Ocorreu um erro -> {e}')
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('home'))
 
     finally:
@@ -1025,25 +1153,25 @@ def relatorio_margem_lucro():
     pdf.rect(0, 0, 210, 35, 'F')
 
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Arial", 'B', 22)
-    pdf.cell(190, 12, "PreçoCerto", ln=True, align='C')
+    pdf.set_font("Helvetica", 'B', 22)
+    pdf.cell(190, 12, "PreçoCerto", new_x='LMARGIN', new_y='NEXT', align='C')
 
-    pdf.set_font("Arial", '', 10)
-    pdf.cell(190, 7, "PRECIFICAÇÃO AFETIVA", ln=True, align='C')
+    pdf.set_font("Helvetica", '', 10)
+    pdf.cell(190, 7, "PRECIFICAÇÃO AFETIVA", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(18)
 
     # Mostra o título do relatório.
     pdf.set_text_color(26, 31, 36)
-    pdf.set_font("Arial", 'B', 16)
-    pdf.cell(190, 10, "Relatório de Produtos", ln=True, align='C')
+    pdf.set_font("Helvetica", 'B', 16)
+    pdf.cell(190, 10, "Relatório de Produtos", new_x='LMARGIN', new_y='NEXT', align='C')
 
     # Adiciona a data de emissão.
     data_atual = datetime.now().strftime('%d/%m/%Y')
 
-    pdf.set_font("Arial", '', 10)
+    pdf.set_font("Helvetica", '', 10)
     pdf.set_text_color(100, 100, 100)
-    pdf.cell(190, 8, f"Data de emissão: {data_atual}", ln=True, align='C')
+    pdf.cell(190, 8, f"Data de emissão: {data_atual}", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(10)
 
@@ -1053,7 +1181,7 @@ def relatorio_margem_lucro():
 
         pdf.set_fill_color(197, 82, 50)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", 'B', 10)
+        pdf.set_font("Helvetica", 'B', 10)
 
         pdf.cell(80, 12, "Produto", border=1, align='C', fill=True)
         pdf.cell(45, 12, "Margem (%)", border=1, align='C', fill=True)
@@ -1063,7 +1191,7 @@ def relatorio_margem_lucro():
     cabecalho_tabela()
 
     # Escreve os produtos e suas margens no PDF.
-    pdf.set_font("Arial", '', 10)
+    pdf.set_font("Helvetica", '', 10)
 
     for i, produto in enumerate(produtos):
 
@@ -1071,7 +1199,7 @@ def relatorio_margem_lucro():
         if pdf.get_y() + 10 > pdf.h - 15:
             pdf.add_page()
             cabecalho_tabela()
-            pdf.set_font("Arial", '', 10)
+            pdf.set_font("Helvetica", '', 10)
 
         if i % 2 == 0:
             pdf.set_fill_color(253, 247, 237)
@@ -1100,7 +1228,7 @@ def relatorio_margem_lucro():
     pdf.set_x(20)
     pdf.set_fill_color(253, 247, 237)
     pdf.set_text_color(197, 82, 50)
-    pdf.set_font("Arial", 'B', 12)
+    pdf.set_font("Helvetica", 'B', 12)
 
     pdf.cell(
         170, 12,
@@ -1113,7 +1241,7 @@ def relatorio_margem_lucro():
     # Adiciona uma mensagem no final do relatório.
     pdf.ln(10)
     pdf.set_text_color(120, 120, 120)
-    pdf.set_font("Arial", 'I', 9)
+    pdf.set_font("Helvetica", 'I', 9)
     pdf.cell(
         190, 10,
         "PreçoCerto - Relatorio gerado automaticamente",
@@ -1121,11 +1249,10 @@ def relatorio_margem_lucro():
     )
 
     # Salva o PDF e inicia o download.
-    pdf_path = "relatorio_produtos.pdf"
-    pdf.output(pdf_path)
-
+    pdf_data = BytesIO(bytes(pdf.output()))
     return send_file(
-        pdf_path,
+        pdf_data,
+        download_name="relatorio_produtos.pdf",
         as_attachment=True,
         mimetype='application/pdf'
     )
@@ -1164,25 +1291,25 @@ def relatorio_valor():
     pdf.rect(0, 0, 210, 35, 'F')
 
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Arial", 'B', 22)
-    pdf.cell(190, 12, "PreçoCerto", ln=True, align='C')
+    pdf.set_font("Helvetica", 'B', 22)
+    pdf.cell(190, 12, "PreçoCerto", new_x='LMARGIN', new_y='NEXT', align='C')
 
-    pdf.set_font("Arial", '', 10)
-    pdf.cell(190, 7, "PRECIFICAÇÃO AFETIVA", ln=True, align='C')
+    pdf.set_font("Helvetica", '', 10)
+    pdf.cell(190, 7, "PRECIFICAÇÃO AFETIVA", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(18)
 
     # Mostra o título do relatório.
     pdf.set_text_color(26, 31, 36)
-    pdf.set_font("Arial", 'B', 16)
-    pdf.cell(190, 10, "Relatório de Valores", ln=True, align='C')
+    pdf.set_font("Helvetica", 'B', 16)
+    pdf.cell(190, 10, "Relatório de Valores", new_x='LMARGIN', new_y='NEXT', align='C')
 
     # Adiciona a data de emissão.
     data_atual = datetime.now().strftime('%d/%m/%Y')
 
-    pdf.set_font("Arial", '', 10)
+    pdf.set_font("Helvetica", '', 10)
     pdf.set_text_color(100, 100, 100)
-    pdf.cell(190, 8, f"Data de emissão: {data_atual}", ln=True, align='C')
+    pdf.cell(190, 8, f"Data de emissão: {data_atual}", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(10)
 
@@ -1192,7 +1319,7 @@ def relatorio_valor():
 
         pdf.set_fill_color(197, 82, 50)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", 'B', 10)
+        pdf.set_font("Helvetica", 'B', 10)
 
         pdf.cell(100, 12, "Produto", border=1, align='C', fill=True)
         pdf.cell(70, 12, "Preço (R$)", border=1, align='C', fill=True)
@@ -1201,7 +1328,7 @@ def relatorio_valor():
     cabecalho_tabela()
 
     # Escreve os produtos e seus preços no PDF.
-    pdf.set_font("Arial", '', 10)
+    pdf.set_font("Helvetica", '', 10)
 
     for i, produto in enumerate(produtos):
 
@@ -1209,7 +1336,7 @@ def relatorio_valor():
         if pdf.get_y() + 10 > pdf.h - 15:
             pdf.add_page()
             cabecalho_tabela()
-            pdf.set_font("Arial", '', 10)
+            pdf.set_font("Helvetica", '', 10)
 
         if i % 2 == 0:
             pdf.set_fill_color(253, 247, 237)
@@ -1236,7 +1363,7 @@ def relatorio_valor():
     pdf.set_x(20)
     pdf.set_fill_color(253, 247, 237)
     pdf.set_text_color(197, 82, 50)
-    pdf.set_font("Arial", 'B', 12)
+    pdf.set_font("Helvetica", 'B', 12)
 
     pdf.cell(
         170, 12,
@@ -1249,7 +1376,7 @@ def relatorio_valor():
     # Adiciona uma mensagem no final do relatório.
     pdf.ln(10)
     pdf.set_text_color(120, 120, 120)
-    pdf.set_font("Arial", 'I', 9)
+    pdf.set_font("Helvetica", 'I', 9)
     pdf.cell(
         190, 10,
         "PrecoCerto - Relatorio gerado automaticamente",
@@ -1257,11 +1384,10 @@ def relatorio_valor():
     )
 
     # Salva o PDF e inicia o download.
-    pdf_path = "relatorio_valores.pdf"
-    pdf.output(pdf_path)
-
+    pdf_data = BytesIO(bytes(pdf.output()))
     return send_file(
-        pdf_path,
+        pdf_data,
+        download_name="relatorio_valores.pdf",
         as_attachment=True,
         mimetype='application/pdf'
     )
@@ -1299,25 +1425,25 @@ def relatorio_insumos():
     pdf.rect(0, 0, 210, 35, 'F')
 
     pdf.set_text_color(255, 255, 255)
-    pdf.set_font("Arial", 'B', 22)
-    pdf.cell(190, 12, "PreçoCerto", ln=True, align='C')
+    pdf.set_font("Helvetica", 'B', 22)
+    pdf.cell(190, 12, "PreçoCerto", new_x='LMARGIN', new_y='NEXT', align='C')
 
-    pdf.set_font("Arial", '', 10)
-    pdf.cell(190, 7, "PRECIFICAÇÃO AFETIVA", ln=True, align='C')
+    pdf.set_font("Helvetica", '', 10)
+    pdf.cell(190, 7, "PRECIFICAÇÃO AFETIVA", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(18)
 
     # TÍTULO
     pdf.set_text_color(26, 31, 36)
-    pdf.set_font("Arial", 'B', 16)
-    pdf.cell(190, 10, "Relatório de Insumos", ln=True, align='C')
+    pdf.set_font("Helvetica", 'B', 16)
+    pdf.cell(190, 10, "Relatório de Insumos", new_x='LMARGIN', new_y='NEXT', align='C')
 
     # DATA
     data_atual = datetime.now().strftime('%d/%m/%Y')
 
-    pdf.set_font("Arial", '', 10)
+    pdf.set_font("Helvetica", '', 10)
     pdf.set_text_color(100, 100, 100)
-    pdf.cell(190, 8, f"Data de emissão: {data_atual}", ln=True, align='C')
+    pdf.cell(190, 8, f"Data de emissão: {data_atual}", new_x='LMARGIN', new_y='NEXT', align='C')
 
     pdf.ln(10)
 
@@ -1326,7 +1452,7 @@ def relatorio_insumos():
         pdf.set_x(20)
         pdf.set_fill_color(197, 82, 50)
         pdf.set_text_color(255, 255, 255)
-        pdf.set_font("Arial", 'B', 10)
+        pdf.set_font("Helvetica", 'B', 10)
 
         pdf.cell(65, 12, "Insumo", border=1, align='C', fill=True)
         pdf.cell(40, 12, "Unidade", border=1, align='C', fill=True)
@@ -1337,14 +1463,14 @@ def relatorio_insumos():
     cabecalho_tabela()
 
     # LISTAGEM DOS INSUMOS
-    pdf.set_font("Arial", '', 10)
+    pdf.set_font("Helvetica", '', 10)
 
     for i, insumo in enumerate(insumos):
 
         if pdf.get_y() + 10 > pdf.h - 15:
             pdf.add_page()
             cabecalho_tabela()
-            pdf.set_font("Arial", '', 10)
+            pdf.set_font("Helvetica", '', 10)
 
         if i % 2 == 0:
             pdf.set_fill_color(253, 247, 237)
@@ -1386,7 +1512,7 @@ def relatorio_insumos():
     pdf.set_x(20)
     pdf.set_fill_color(253, 247, 237)
     pdf.set_text_color(197, 82, 50)
-    pdf.set_font("Arial", 'B', 12)
+    pdf.set_font("Helvetica", 'B', 12)
 
     pdf.cell(
         170, 12,
@@ -1399,7 +1525,7 @@ def relatorio_insumos():
     # RODAPÉ
     pdf.ln(10)
     pdf.set_text_color(120, 120, 120)
-    pdf.set_font("Arial", 'I', 9)
+    pdf.set_font("Helvetica", 'I', 9)
     pdf.cell(
         190, 10,
         "PreçoCerto - Relatório gerado automaticamente",
@@ -1407,11 +1533,10 @@ def relatorio_insumos():
     )
 
     # GERAR PDF
-    pdf_path = "relatorio_insumos.pdf"
-    pdf.output(pdf_path)
-
+    pdf_data = BytesIO(bytes(pdf.output()))
     return send_file(
-        pdf_path,
+        pdf_data,
+        download_name="relatorio_insumos.pdf",
         as_attachment=True,
         mimetype='application/pdf'
     )
@@ -1445,13 +1570,14 @@ def editar_produto(id_produto):
             return redirect(url_for('pagina_produtos'))
 
         # Define o caminho da foto atual do produto.
+        session['id_produto'] = id_produto
         imagem = f'uploads/produto{id_produto}.jpg'
 
         if request.method == 'POST':
 
             nome = request.form['nome'].strip().lower()
-            margem_lucro = float(request.form['lucro'])
-            preco = float(request.form['preco'])
+            margem_lucro = numero(request.form['lucro'])
+            preco = numero(request.form['preco'])
 
             if margem_lucro < 0:
                 flash("Margem de lucro não pode ter um valor negativo!")
@@ -1475,7 +1601,7 @@ def editar_produto(id_produto):
             sugestao = round(custo_total * (1 + margem_lucro / 100), 2)
 
             if custo_total > 0:
-                lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2)
+                lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2) if custo_total > 0 else 0
             else:
                 lucro_unidade = 0
 
@@ -1494,7 +1620,7 @@ def editar_produto(id_produto):
             foto_produto = request.files.get('foto_produto')
 
             if foto_produto and foto_produto.filename:
-                foto_produto.save(f'static/uploads/produto{id_produto}.jpg')
+                salvar_foto(foto_produto, f'produto{id_produto}.jpg')
 
             con.commit()
 
@@ -1504,12 +1630,7 @@ def editar_produto(id_produto):
             flash("Produto editado com sucesso!")
             return redirect(url_for('pagina_produtos'))
 
-        try:
-            arquivo = open(f'static/{imagem}')
-            arquivo.close()
-        except:
-            # Mostra a imagem padrão quando o produto não tem foto.
-            imagem = 'img/imagem-produto-sem.png'
+        imagem = imagem_disponivel(imagem, 'img/imagem-produto-sem.jpg')
 
         return render_template(
             'editar_produto.html',
@@ -1519,7 +1640,7 @@ def editar_produto(id_produto):
 
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('pagina_produtos'))
 
     finally:
@@ -1594,7 +1715,7 @@ def deletar_produto(id):
 
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
 
     finally:
         cursor.close()
@@ -1604,24 +1725,10 @@ def deletar_produto(id):
 
 @app.route('/deletar_produto_home/<int:id>', methods=['POST'])
 def deletar_produto_home(id):
-    cursor = con.cursor()
-
-    try:
-        cursor.execute("""DELETE FROM insumos_utilizado WHERE id_produto = ?""", (id,))
-        cursor.execute("""DELETE FROM produtos WHERE id_produto = ?""", (id,))
-        con.commit()
-
-        flash("Produto deletado com sucesso!")
-        return redirect(url_for("home"))
-
-    except Exception as e:
-        con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
-        return redirect(url_for("home"))
-
-    finally:
-        cursor.close()
-
+    resposta = deletar_produto(id)
+    if resposta.status_code == 302:
+        return redirect(url_for('home'))
+    return resposta
 
 
 @app.route('/adicionar_insumo_produto')
@@ -1650,7 +1757,7 @@ def adicionar_insumo_produto(): #PAGINA DO +
 
         return redirect(url_for('adicionando_insumo_produto'))
     except Exception as e:
-        flash(f'Ocorreu um erro -> {e}')
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('adicionar_produto'))
     finally:
         cursor.close()
@@ -1740,7 +1847,7 @@ def adicionando_insumo_produto():
 
         sugestao = round(custo_total + (custo_total * margem / 100), 2)
 
-        lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2)
+        lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2) if custo_total > 0 else 0
         #Lucro vai ser negativo se o preço de venda é menor que custo total
         #Lucro vai ser positivo se o preço de venda é maior que custo total
 
@@ -1772,7 +1879,7 @@ def adicionando_insumo_produto():
     # Desfaz alterações se ocorrer algum erro.
     except Exception as e:
         con.rollback()
-        flash(f'Ocorreu um erro -> {e}')
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('adicionar_insumo_produto'))
 
     # Fecha o acesso ao banco.
@@ -1801,6 +1908,10 @@ def inserir_insumos_produto(id):
     cursor = con.cursor()
 
     try:
+        cursor.execute('SELECT 1 FROM produtos WHERE id_produto = ? AND id_usuario = ?', (session['id_produto'], session['id_usuario']))
+        if not cursor.fetchone():
+            return render_template('erro.html', mensagem='Registro não encontrado.'), 404
+
         # Verifica se o insumo já está no produto.
         cursor.execute("""
             SELECT 1
@@ -1832,7 +1943,7 @@ def inserir_insumos_produto(id):
         unidade_estoque = int(insumo[1])
 
         # Pega a quantidade e unidade informadas.
-        quantidade_digitada = float(request.form['quantidade'])
+        quantidade_digitada = numero(request.form['quantidade'])
         unidade_receita = int(request.form['unidade_uso'])
 
         if quantidade_digitada <= 0:
@@ -1901,7 +2012,7 @@ def inserir_insumos_produto(id):
     # Desfaz alterações se ocorrer um erro.
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro: {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('pesquisa_insumos'))
 
     # Fecha o acesso ao banco.
@@ -1994,11 +2105,7 @@ def lista_insumos_produto(id_produto):
         # Procura a imagem do produto.
         imagem = f'uploads/produto{id_produto}.jpg'
 
-        try:
-            arquivo = open(f'static/{imagem}')
-            arquivo.close()
-        except FileNotFoundError:
-            imagem = 'img/imagem-produto-sem.jpg'
+        imagem = imagem_disponivel(imagem, 'img/imagem-produto-sem.jpg')
 
         # Abre a página com produto, insumos e imagem.
         return render_template(
@@ -2011,7 +2118,7 @@ def lista_insumos_produto(id_produto):
     # Desfaz alterações e mostra erro se algo falhar.
     except Exception as e:
         con.rollback()
-        flash(f'Ocorreu um erro -> {e}')
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('home'))
 
     # Fecha o acesso ao banco.
@@ -2064,7 +2171,7 @@ def editar_insumos_produto(id_produto, id_insumos):
 
         if request.method == 'POST':
 
-            quantidade = float(request.form['quantidade'])
+            quantidade = numero(request.form['quantidade'])
             unidade = int(request.form['unidade'])
 
             if quantidade <= 0:
@@ -2280,7 +2387,7 @@ def editar_insumos_produto(id_produto, id_insumos):
     except Exception as e:
         con.rollback()
 
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
 
         return redirect(url_for(
             'lista_insumos_produto',
@@ -2390,7 +2497,7 @@ def deletar_insumos_produto(id, id_produto):
         sugestao = round(custo_total * (1 + margem / 100), 2)
 
         if custo_total > 0:
-            lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2)
+            lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2) if custo_total > 0 else 0
         else:
             lucro_unidade = 0
 
@@ -2411,7 +2518,7 @@ def deletar_insumos_produto(id, id_produto):
 
     except Exception as e:
         con.rollback()
-        flash(f"Ocorreu um erro -> {e}")
+        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('lista_insumos_produto', id_produto=id_produto))
 
     finally:
@@ -2419,4 +2526,4 @@ def deletar_insumos_produto(id, id_produto):
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    app.run(debug=os.environ.get('FLASK_DEBUG') == '1', threaded=False)

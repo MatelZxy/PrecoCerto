@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python3 build_assets.py",
+  "functions": {"main.py": {"maxDuration": 30}},
+  "regions": ["gru1"]
+}

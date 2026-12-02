@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Adicionar insumos ao produto | PreçoCerto</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/adicionar_insumo_produto.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/icone_logo.png') }}">
+    <meta name="theme-color" content="#C55232">
+    <meta name="description" content="PreçoCerto: organize insumos e receitas e acompanhe os custos do seu negócio.">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinamento.css') }}">
+    <script src="{{ url_for('static', filename='js/interface.js') }}" defer></script>
+</head>
+<body class="pagina-resumo">
+    <a class="pc-skip" href="#conteudo-principal">Pular para o conteúdo</a>
+    <header>
+        <a class="logo-header" href="{{ url_for('home') }}">
+            <img class="logo-img" src="{{ url_for('static', filename='img/chapeu.png') }}" alt="Logo PreçoCerto">
+            <span class="texto-logo">
+                <span class="marca">Preço<span class="marca-certo">Certo</span></span>
+                <span class="submarca">PRECIFICAÇÃO AFETIVA</span>
+            </span>
+        </a>
+        <a class="voltar" href="{{ url_for('pagina_produtos') }}">Voltar</a>
+    </header>
+
+    <main id="conteudo-principal" tabindex="-1">
+        <aside class="barra-botoes" aria-label="Menu lateral">
+            <a class="menu-link" href="{{ url_for('home') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_casa.png') }}" alt="">
+                Início
+            </a>
+            <a class="menu-link" href="{{ url_for('pagina_insumos') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_caixa.png') }}" alt="">
+                Insumos
+            </a>
+            <a class="menu-link ativo" href="{{ url_for('pagina_produtos') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_tocapng.png') }}" alt="">
+                Produtos
+            </a>
+            <a class="menu-link" href="{{ url_for('perfil') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_engrenagem.png') }}" alt="">
+                Configurações
+            </a>
+
+            <div class="frase-lateral">
+                <img class="frase-icone" src="{{ url_for('static', filename='img/folhinhapng.png') }}" alt="">
+                <p class="frase-texto">Boas escolhas<br>hoje, melhores<br>resultados amanhã!</p>
+            </div>
+
+            <img class="desenho-lateral" src="{{ url_for('static', filename='img/toca.png') }}" alt="">
+        </aside>
+
+        <div class="conteudo-pagina conteudo-resumo">
+            <div class="titulo-resumo">
+                <img class="titulo-resumo-img" src="{{ url_for('static', filename='img/chapeu.png') }}" alt="">
+                <div>
+                    <h1 class="titulo-resumo-h1">Adicionar Produtos</h1>
+                    <p class="titulo-resumo-texto">Cadastre suas receitas e suas informações</p>
+                </div>
+            </div>
+
+            <section class="formulario formulario-resumo">
+                <h2 class="formulario-titulo">Novo produto</h2>
+                <p class="subtitulo-resumo">Informe os dados abaixo para calcular o custo corretamente.</p>
+
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="mensagens" role="status">
+                            {% for category, message in messages %}
+                                <p class="mensagem {{ category }}">{{ message }}</p>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+
+                <div class="campo-resumo">
+                    <label class="campo-label">Nome do produto *</label>
+                    <p class="valor-resumo">{{ produtos[0] }}</p>
+                </div>
+
+                <div class="linha-resumo">
+                    <div class="campo-resumo">
+                        <label class="campo-label">Insumos usados *</label>
+                        <a href="{{ url_for('pesquisa_insumos') }}" class="botao-mais" aria-label="Adicionar insumo à receita">+</a>
+                    </div>
+
+                    <div class="campo-resumo">
+                        <label class="campo-label">Margem de Lucro *</label>
+                        <p class="valor-resumo">{{ produtos[1] }}%</p>
+                    </div>
+                </div>
+
+                <div class="linha-resumo">
+                    <div class="campo-resumo">
+                        <label class="campo-label">Custo Total</label>
+                        <p class="valor-resumo">R$ {{ produtos[5] }}</p>
+                    </div>
+
+                    <div class="campo-resumo">
+                        <label class="campo-label">Sugestão de preço de venda</label>
+                        <p class="valor-resumo">R$ {{ produtos[3] }}</p>
+                    </div>
+                </div>
+
+                <div class="campo-resumo">
+                    <label class="campo-label">Preço de Venda *</label>
+                    <p class="valor-resumo">R$ {{ produtos[2] }}</p>
+                </div>
+
+                <div class="campo-resumo">
+                    <label class="campo-label">Lucro por unidade</label>
+                    <p class="valor-resumo">{{ produtos[4] }}%</p>
+                </div>
+
+                <div class="botoes">
+                    <a href="{{ url_for('home') }}" class="botao botao-cancelar">Cancelar</a>
+                    <a href="{{ url_for('pagina_produtos') }}" class="botao botao-concluir">Concluir</a>
+                </div>
+            </section>
+        </div>
+    </main>
+</body>
+</html>

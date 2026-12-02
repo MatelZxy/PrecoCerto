@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Perfil - PreçoCerto</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/editar_perfil.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/icone_logo.png') }}">
+    <meta name="theme-color" content="#C55232">
+    <meta name="description" content="PreçoCerto: organize insumos e receitas e acompanhe os custos do seu negócio.">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinamento.css') }}">
+    <script src="{{ url_for('static', filename='js/interface.js') }}" defer></script>
+</head>
+
+<body class="pc-app page-editar_perfil">
+    <a class="pc-skip" href="#conteudo-principal">Pular para o conteúdo</a>
+
+    <header>
+        <div class="logo-header">
+            <img src="{{ url_for('static', filename='img/icone_logo.png') }}" alt="Logo">
+            <div>
+                <h1>Preço<span>Certo</span></h1>
+                <p>PRECIFICAÇÃO AFETIVA</p>
+            </div>
+        </div>
+
+        <a href="{{ url_for('home') }}" class="voltar">Voltar</a>
+    </header>
+
+    <main id="conteudo-principal" tabindex="-1">
+
+        <div class="barra-botoes">
+
+            <a href="{{ url_for('home') }}">
+                <img src="{{ url_for('static', filename='img/icone_casa.png') }}" alt="Início">
+                Início
+            </a>
+
+            <a href="{{ url_for('pagina_insumos') }}">
+                <img src="{{ url_for('static', filename='img/icone_caixa.png') }}" alt="Insumos">
+                Insumos
+            </a>
+
+            <a href="{{ url_for('pagina_produtos') }}">
+                <img src="{{ url_for('static', filename='img/icone_tocapng.png') }}" alt="Produto">
+                Produtos
+            </a>
+
+            <a href="{{ url_for('perfil') }}" class="ativo">
+                <img src="{{ url_for('static', filename='img/icone_engrenagem.png') }}" alt="Configurações">
+                Configurações
+            </a>
+
+            <div class="frase-lateral">
+                <img src="{{ url_for('static', filename='img/folhinhapng.png') }}" alt="Folhinha" class="folhinha">
+                <p>Boas escolhas hoje, melhores resultados amanhã!</p>
+            </div>
+
+            <img src="{{ url_for('static', filename='img/toca.png') }}" alt="Toca" class="toca">
+
+        </div>
+
+        <section>
+
+            <h2>Meu Perfil</h2>
+            <p class="subtitulo">Confira e gerencie suas informações</p>
+
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    <div class="flash-messages" role="status">
+                        {% for category, message in messages %}
+                            <div class="flash {{ category }}">{{ message }}</div>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            <form action="{{ url_for('editar_perfil', id=usuario[0]) }}" method="post" enctype="multipart/form-data">
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+
+                <div class="topo">
+
+                    <img src="{{ url_for('static', filename=imagem) }}" alt="Foto de perfil" class="avatar">
+                    <input type="file" name="foto_perfil" accept="image/jpeg,image/png,image/webp">
+
+                    <div class="campos">
+
+                        <label for="nome">Nome completo</label>
+                        <input type="text" id="nome" name="nome" value="{{ usuario[1] }}" placeholder="Digite seu nome" required>
+
+                        <label for="email">E-mail</label>
+                        <input type="email" id="email" name="email" value="{{ usuario[2] }}" placeholder="Seu e-mail">
+
+                        <label for="senha">Senha</label>
+                        <input type="password" id="senha" name="senha"  placeholder="Crie uma senha">
+
+                        <label for="mao_obra">Mão de obra</label>
+                        <input type="number" id="mao_obra" name="mao_obra" value="{{ usuario[4] }}" placeholder="Ex.: 20,00" class="mao" min="0.01" step="0.01"  required>
+                    </div>
+                    <button type="submit">Salvar</button>
+                </div>
+            </form>
+        </section>
+    </main>
+    <footer>
+        <div class="logo-footer">
+            <img src="{{ url_for('static', filename='img/chapeu.png') }}" alt="Logo">
+            <div>
+                <h2>Preço<span>Certo</span></h2>
+                <p>PRECIFICAÇÃO AFETIVA</p>
+            </div>
+            <span class="frase">Precificação afetiva para negócios reais.</span>
+        </div>
+        <span>© 2026 PreçoCerto</span>
+    </footer>
+</body>
+</html>

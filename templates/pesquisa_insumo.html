@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pesquisar insumo | PreçoCerto</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/pesquisa_insumo.css') }}">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/icone_logo.png') }}">
+    <meta name="theme-color" content="#C55232">
+    <meta name="description" content="PreçoCerto: organize insumos e receitas e acompanhe os custos do seu negócio.">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/refinamento.css') }}">
+    <script src="{{ url_for('static', filename='js/interface.js') }}" defer></script>
+</head>
+
+<body class="pc-app page-pesquisa_insumo">
+    <a class="pc-skip" href="#conteudo-principal">Pular para o conteúdo</a>
+
+    <header class="cabecalho">
+        <div class="logo-header">
+            <img class="logo-img" src="{{ url_for('static', filename='img/icone_logo.png') }}" alt="Logo">
+
+            <div>
+                <h1 class="marca">Preço<span class="marca-certo">Certo</span></h1>
+                <p class="submarca">PRECIFICAÇÃO AFETIVA</p>
+            </div>
+        </div>
+
+        <a class="voltar" href="{{ url_for('home') }}">Voltar</a>
+    </header>
+
+    <main id="conteudo-principal" tabindex="-1" class="principal">
+
+        <div class="barra-botoes">
+            <a class="menu-link" href="{{ url_for('home') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_casa.png') }}" alt="Início">
+                Início
+            </a>
+
+            <a class="menu-link" href="{{ url_for('pagina_insumos') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_caixa.png') }}" alt="Insumos">
+                Insumos
+            </a>
+
+            <a class="menu-link ativo" href="{{ url_for('pagina_produtos') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_tocapng.png') }}" alt="Produtos">
+                Produtos
+            </a>
+
+            <a class="menu-link" href="{{ url_for('perfil') }}">
+                <img class="menu-icone" src="{{ url_for('static', filename='img/icone_engrenagem.png') }}" alt="Configurações">
+                Configurações
+            </a>
+
+            <div class="frase-lateral">
+                <img class="folhinha" src="{{ url_for('static', filename='img/folhinhapng.png') }}" alt="Folhinha">
+                <p class="frase-texto">Boas escolhas hoje, melhores resultados amanhã!</p>
+            </div>
+
+            <img class="desenho-lateral" src="{{ url_for('static', filename='img/toca.png') }}" alt="Decoração">
+        </div>
+
+        <div class="conteudo">
+
+            <div class="parte-titulo-pesquisa">
+                <div class="titulo">
+                    <img class="titulo-img" src="{{ url_for('static', filename='img/icone_logo.png') }}" alt="Logo">
+
+                    <div>
+                        <h1 class="titulo-h1">Insumos</h1>
+                        <p class="titulo-texto">Pesquise os insumos que deseja utilizar nesta receita</p>
+                    </div>
+                </div>
+
+                <form class="form-pesquisa" action="{{ url_for('pesquisa_insumos') }}" method="GET">
+                    <input class="barra-pesquisa" type="search" aria-label="Pesquisar insumo" name="nome" placeholder="Pesquisar insumo" value="{{ request.args.get('nome', '') }}">
+<button type="submit">Pesquisar</button>
+                </form>
+            </div>
+
+            {% with messages = get_flashed_messages() %}
+                {% if messages %}
+                    <div class="flash-messages" role="status">
+                        {% for message in messages %}
+                            <p class="mensagem">{{ message }}</p>
+                        {% endfor %}
+                    </div>
+                {% endif %}
+            {% endwith %}
+
+            <section class="secao-tabela">
+                {% if insumos %}
+                <table class="tabela-pesquisa">
+                    <thead>
+                        <tr>
+                            <th>Nome</th>
+                            <th>Unidade</th>
+                            <th>Quantidade</th>
+                            <th>Ação</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        {% for insumo in insumos %}
+                        <tr class="linha">
+
+                            <td class="celula-nome">
+                                <span class="rotulo">Nome</span>
+                                <span class="valor">{{ insumo[1] }}</span>
+                            </td>
+
+                            <td class="celula-unidade">
+                                <span class="rotulo">Unidade</span>
+                                <span class="valor">{{ insumo[2] }}</span>
+                            </td>
+
+                            <td class="celula-quantidade">
+                                <span class="rotulo rotulo-topo">Quantidade e unidade</span>
+
+                                <form id="form-insumo-{{ insumo[0] }}" class="form-insumo" action="{{ url_for('inserir_insumos_produto', id=insumo[0]) }}" method="POST">
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                                    <input class="campo-quantidade" type="number" name="quantidade" min="0.001" step="any" required>
+
+                                    <select class="campo-unidade" name="unidade_uso">
+                                        <option value="1">Quilograma</option>
+                                        <option value="2">Grama</option>
+                                        <option value="3">Litro</option>
+                                        <option value="4">Mililitros</option>
+                                        <option value="5">Unidade</option>
+                                    </select>
+                                </form>
+                            </td>
+
+                            <td class="celula-acoes">
+                                <button type="submit" form="form-insumo-{{ insumo[0] }}" class="botao">Inserir</button>
+                            </td>
+
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <p>Você ainda não tem insumos cadastrados.</p>
+                {% endif %}
+            </section>
+
+        </div>
+    </main>
+
+    <footer class="rodape">
+        <div class="logo-footer">
+            <img class="logo-footer-img" src="{{ url_for('static', filename='img/chapeu.png') }}" alt="Logo">
+
+            <div>
+                <h2 class="footer-marca">Preço<span class="marca-certo">Certo</span></h2>
+                <p class="footer-sub">PRECIFICAÇÃO AFETIVA</p>
+            </div>
+
+            <span class="frase">Precificação afetiva para negócios reais.</span>
+        </div>
+
+        <span class="direitos">© 2026 PreçoCerto</span>
+    </footer>
+
+</body>
+</html>

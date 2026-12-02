@@ -1,0 +1,634 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    text-decoration: none;
+    font-family: 'Inter', sans-serif;
+}
+
+:root {
+    --cor-principal: #C55232;
+    --cor-texto: #1A1F24;
+    --cor-fundo: #FDF7ED;
+    --cor-fundo-header: #FEFAF3;
+}
+
+body {
+    background-color: var(--cor-fundo);
+    color: var(--cor-texto);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+span {
+    color: var(--cor-principal);
+}
+
+/* HEADER */
+
+header {
+    height: 63px;
+    padding: 0 50px 0 12px;
+    background-color: #FFFAF3;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.logo-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.logo-header img {
+    width: 40px;
+    height: 40px;
+}
+
+.logo-header h2 {
+    font-size: 17px;
+/* Define a espessura do texto. */
+    font-weight: 800;
+}
+
+.logo-header p {
+    font-size: 7px;
+/* Define a espessura do texto. */
+    font-weight: 700;
+    margin-top: 2px;
+}
+
+.voltar {
+    color: black;
+    font-size: 11px;
+}
+
+/* MAIN */
+
+main {
+    display: flex;
+    width: 100%;
+    flex: 1;
+}
+
+/* MENU LATERAL (IGUAL AO DA PÁGINA ADICIONAR PRODUTO) */
+
+.barra-botoes {
+    width: 220px;
+    min-width: 220px;
+    padding: 12px 10px;
+    background-color: #FFFAF3;
+}
+
+.botao-menu {
+    height: 48px;
+    margin: 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-radius: 8px;
+    font-family: Arial, sans-serif;
+    font-size: 15px;
+    color: #1A1F24;
+}
+
+.botao-menu:hover {
+    color: #A94127;
+    background-color: #F8E6DC;
+}
+
+.selecionado {
+    color: #A94127;
+    background-color: #F8E6DC;
+}
+
+.icone-menu {
+    width: 26px;
+    height: 26px;
+}
+
+.frase-lateral {
+    margin: 56px 10px 0;
+    padding: 12px;
+    border-radius: 12px;
+    background-color: #EDDFD0;
+}
+
+.frase-imagem {
+    width: 32px;
+    height: 32px;
+}
+
+.frase-texto {
+    margin: 6px 0 0;
+    font-family: Arial, sans-serif;
+    color: #D09475;
+    font-size: 13px;
+}
+
+.desenho-lateral {
+    width: 155px;
+    margin: 52px 15px 0;
+}
+
+/* CONTEÚDO */
+
+.conteudo {
+    flex: 1;
+    min-width: 0;
+    padding: 40px 30px 40px 110px;
+    background-color: var(--cor-fundo);
+}
+
+/* TÍTULO DA PÁGINA */
+
+.titulo-pagina {
+    display: flex;
+    align-items: center;
+    gap: 28px;
+    margin-left: 130px;
+    margin-bottom: 14px;
+}
+
+.logo-card {
+    width: 80px;
+    height: 80px;
+}
+
+.titulo-pagina h1 {
+    font-size: 32px;
+/* Define a espessura do texto. */
+    font-weight: 800;
+    margin-bottom: 6px;
+}
+
+.titulo-pagina p {
+    font-size: 15px;
+}
+
+/* CARD */
+
+section {
+    width: 620px;
+    max-width: 100%;
+    height: 560px;
+    background-color: white;
+    border-radius: 20px;
+    padding: 38px 42px;
+    margin-left: 130px;
+}
+
+section h2 {
+    font-size: 22px;
+/* Define a espessura do texto. */
+    font-weight: 800;
+    margin-bottom: 10px;
+}
+
+.subtitulo {
+    font-size: 13px;
+    color: #333;
+    margin-bottom: 28px;
+}
+
+/* FORMULÁRIO */
+
+form {
+    width: 100%;
+}
+
+form label {
+    display: block;
+    font-size: 13px;
+/* Define a espessura do texto. */
+    font-weight: 700;
+    margin-top: 13px;
+    margin-bottom: 9px;
+}
+
+form label span {
+    color: var(--cor-texto);
+}form input {
+    width: 100%;
+    height: 43px;
+    padding: 0 12px;
+    border: 1px solid #EEE7E2;
+    border-radius: 8px;
+    font-size: 10px;
+    background-color: white;
+}form select {
+    width: 100%;
+    height: 43px;
+    padding: 0 12px;
+    border: 1px solid #EEE7E2;
+    border-radius: 8px;
+    font-size: 10px;
+    background-color: white;
+}form input:focus {
+    border-color: var(--cor-principal);
+}form select:focus {
+    border-color: var(--cor-principal);
+}
+
+form input::placeholder {
+    color: #444;
+}
+
+/* BOTÕES */
+
+.botoes {
+    display: flex;
+    gap: 24px;
+    margin-top: 35px;
+}
+
+.botao {
+    width: 50%;
+    height: 43px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--cor-principal);
+    color: white;
+    border: none;
+    border-radius: 8px;
+    font-size: 11px;
+/* Define a espessura do texto. */
+    font-weight: 700;
+}
+
+.botao:hover {
+    background-color: #A94127;
+}
+
+/* FOOTER */
+
+footer {
+    min-height: 78px;
+    padding: 15px 28px;
+    background-color: #FFFAF3;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+}
+
+.logo-footer {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.logo-footer img {
+    width: 27px;
+    height: 27px;
+}
+
+.logo-footer h2 {
+    font-size: 15px;
+/* Define a espessura do texto. */
+    font-weight: 800;
+}
+
+.logo-footer p {
+    font-size: 6px;
+/* Define a espessura do texto. */
+    font-weight: 700;
+}
+
+.frase {
+    margin-right: auto;
+    margin-left: 35px;
+}
+
+/* NOTEBOOK */
+
+@media (max-width: 1200px) {
+
+    .barra-botoes {
+        width: 170px;
+        min-width: 170px;
+    }
+
+    .botao-menu {
+        font-size: 13px;
+        gap: 12px;
+    }
+
+    .conteudo {
+        padding: 35px 25px;
+    }
+
+    .titulo-pagina {
+        margin-left: 40px;
+        gap: 18px;
+    }
+
+    .titulo-pagina h1 {
+        font-size: 27px;
+    }
+
+    section {
+        width: 600px;
+        margin-left: 40px;
+    }
+
+    footer {
+        padding: 15px 25px;
+    }
+
+    .frase {
+        margin-left: 20px;
+    }
+
+}
+
+/* TABLET */
+
+@media (max-width: 900px) {
+
+    .barra-botoes {
+        width: 170px;
+        min-width: 170px;
+    }
+
+    .conteudo {
+        padding: 30px 25px;
+    }
+
+    .titulo-pagina {
+        margin-left: 0;
+        gap: 15px;
+    }
+
+    .logo-card {
+        width: 65px;
+        height: 65px;
+    }
+
+    .titulo-pagina h1 {
+        font-size: 24px;
+    }
+
+    .titulo-pagina p {
+        font-size: 12px;
+    }
+
+    section {
+        width: 100%;
+        max-width: 520px;
+        height: auto;
+        min-height: 560px;
+        margin-left: 0;
+        padding: 30px 25px;
+    }
+
+    .botoes {
+        gap: 12px;
+    }
+
+    footer {
+        min-height: 0;
+        padding: 24px 14px;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        text-align: center;
+    }
+
+    .logo-footer {
+        width: 100%;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px 10px;
+    }
+
+    .logo-footer img {
+        width: 38px;
+        height: 38px;
+    }
+
+    .frase {
+        width: 100%;
+        margin: 4px 0 0;
+        font-size: 13px;
+    }
+
+}
+
+/* CELULAR */
+
+@media (max-width: 600px) {
+
+    header {
+        height: 64px;
+        padding: 0 12px;
+        gap: 8px;
+    }
+
+    .logo-header {
+        gap: 8px;
+    }
+
+    .logo-header img {
+        width: 38px;
+        height: 38px;
+    }
+
+    .logo-header h2 {
+        font-size: 16px;
+    }
+
+    .logo-header p {
+        font-size: 7px;
+    }
+
+    .voltar {
+        font-size: 12px;
+    }
+
+    main {
+        flex-direction: column;
+    }
+
+    .barra-botoes {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        padding: 8px;
+        gap: 4px;
+    }
+
+    .frase-lateral,
+    .desenho-lateral {
+        display: none;
+    }
+
+    .botao-menu {
+        width: 48%;
+        height: 42px;
+        margin: 0;
+        padding: 0 8px;
+        gap: 10px;
+        font-size: 13px;
+    }
+
+    .icone-menu {
+        width: 22px;
+        height: 22px;
+    }
+
+    .conteudo {
+        width: 100%;
+        padding: 24px 14px 32px;
+    }
+
+    .titulo-pagina {
+        margin: 0 0 25px;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .logo-card {
+        width: 48px;
+        height: 48px;
+    }
+
+    .titulo-pagina h1 {
+        font-size: 21px;
+    }
+
+    .titulo-pagina p {
+        font-size: 12px;
+        line-height: 1.4;
+    }
+
+    section {
+        width: 100%;
+        height: auto;
+        min-height: 0;
+        padding: 24px 18px;
+        border-radius: 18px;
+    }
+
+    section h2 {
+        font-size: 20px;
+    }
+
+    .subtitulo {
+        font-size: 13px;
+        line-height: 1.4;
+    }
+
+    form label {
+        font-size: 14px;
+    }
+
+    form input,
+    form select {
+        height: 48px;
+        font-size: 16px;
+    }
+
+    .botoes {
+        gap: 8px;
+        margin-top: 24px;
+    }
+
+    .botao {
+        width: auto;
+        flex: 1;
+        min-width: 0;
+        height: 46px;
+        padding: 0 8px;
+        font-size: 13px;
+    }
+
+    footer {
+        padding: 25px 15px;
+        flex-direction: column;
+        gap: 15px;
+        text-align: center;
+    }
+
+    .logo-footer img {
+        width: 30px;
+        height: 30px;
+    }
+
+    .frase {
+        margin: 0;
+        font-size: 10px;
+    }
+}
+@media (max-width: 600px) {
+    footer {
+        height: auto;
+        min-height: 0;
+        margin-top: 24px;
+        padding: 20px 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        text-align: center;
+    }
+
+    .logo-footer {
+        width: 100%;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+    }
+
+    .logo-footer img {
+        width: 42px;
+        height: 42px;
+        margin: 0;
+    }
+
+    .logo-footer h2 {
+        margin: 0;
+        font-size: 22px;
+    }
+
+    .logo-footer p {
+        margin: 2px 0 0;
+        font-size: 8px;
+    }
+
+    .logo-footer .frase {
+        width: 100%;
+        margin: 8px 0 0;
+        font-size: 14px;
+        line-height: 1.4;
+        text-align: center;
+    }
+
+    .logo-footer .frase-footer {
+        width: 100%;
+        margin: 8px 0 0;
+        font-size: 14px;
+        line-height: 1.4;
+        text-align: center;
+    }
+
+    footer span {
+        margin: 0;
+        font-size: 14px;
+    }
+
+    footer .copyright {
+        margin: 0;
+        font-size: 14px;
+    }
+
+}

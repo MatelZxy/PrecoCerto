@@ -1,0 +1,10 @@
+BANCO.FDB
+*.FDB
+*.fdb
+static/uploads/**
+__pycache__/**
+tests/**
+.env
+.env.*
+relatorio_*.pdf
+PrecoCerto - Banco.txt

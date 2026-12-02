@@ -25,3 +25,6 @@
 {%- endmacro %}
 {% macro actions(cancel,label) -%}<div class="form-actions"><a class="btn btn-secondary" href="{{ cancel }}">Cancelar</a><button class="btn btn-primary" type="submit">{{ icon('check') }}{{ label }}</button></div>{%- endmacro %}
 {% macro photo(name,imagem,label) -%}<div class="photo-field"><img class="photo-preview" src="{{ url_for('static',filename=imagem,v='aqua-2') }}" width="80" height="80" alt="{{ label }} atual"><div class="field"><label for="{{ name }}">{{ label }} <span class="optional">(opcional)</span></label><input id="{{ name }}" type="file" name="{{ name }}" accept="image/jpeg,image/png,image/webp"><small class="help">JPG, PNG ou WebP. Até 4 MB.</small></div></div>{%- endmacro %}
+{% macro remove_profile_photo(imagem) -%}
+{% if imagem.startswith('uploads/perfil') %}<form class="form-actions" action="{{ url_for('remover_foto_perfil') }}" method="POST"><input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="_operation" value="{{ operation_token() }}"><button class="btn btn-secondary" type="submit">Remover foto</button></form>{% endif %}
+{%- endmacro %}

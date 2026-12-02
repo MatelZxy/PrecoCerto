@@ -45,7 +45,7 @@ def token_hash(value):
 
 class Security:
     PUBLIC = {'index', 'static', 'cadastro_usu', 'cadastrar', 'login_usu', 'forgot_password', 'reset_password', 'healthz'}
-    MUTATIONS = {'cadastrar_insumo', 'cadastrar_produto', 'editar_insumo', 'editar_produto', 'editar_perfil',
+    MUTATIONS = {'cadastrar_insumo', 'cadastrar_produto', 'editar_insumo', 'editar_produto', 'editar_perfil', 'remover_foto_perfil',
                  'deletar_insumo', 'deletar_insumo_home', 'deletar_produto', 'deletar_produto_home',
                  'inserir_insumos_produto', 'editar_insumos_produto', 'deletar_insumos_produto'}
 

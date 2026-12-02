@@ -149,6 +149,26 @@ class CommercialTests(unittest.TestCase):
             r=self.a.post('/editar_perfil/1',data=self.data(self.a,nome='mudou',email='a@example.invalid',senha='',mao_obra='80',foto_perfil=(buf,'x.png')))
         self.assertEqual(r.status_code,500);self.assertNotIn(b'synthetic private payload',r.data)
         self.assertEqual(old,self.sql('SELECT nome,mao_obra FROM usuario WHERE id_usuario=1'))
+
+    def test_remove_profile_photo_restores_blue_avatar_and_preserves_other_account(self):
+        buf=BytesIO();Image.new('RGB',(8,8),'teal').save(buf,'PNG');buf.seek(0)
+        self.a.post('/editar_perfil/1',data=self.data(self.a,nome='Conta sintética',email='a@example.invalid',senha='',mao_obra='20',foto_perfil=(buf,'profile.png')))
+        self.sql('INSERT INTO arquivos VALUES (?,?,?)',('uploads/perfil2.jpg',2,b'other-account-image'))
+        account_before=self.sql('SELECT * FROM usuario WHERE id_usuario=1')
+        self.assertIn(b'Remover foto',self.a.get('/perfil').data)
+        self.assertIn(b'Remover foto',self.a.get('/editar_perfil/1').data)
+        self.assertEqual(self.a.post('/remover_foto_perfil',data={}).status_code,400)
+        self.assertEqual(self.sql('SELECT count(*) FROM arquivos')[0][0],2)
+        submitted=self.data(self.a,id_usuario='2',caminho='uploads/perfil2.jpg')
+        response=self.a.post('/remover_foto_perfil',data=submitted,follow_redirects=True)
+        self.assertEqual(response.status_code,200)
+        self.assertIn(b'img/icone_perfil_aqua.png',response.data)
+        self.assertNotIn(b'Remover foto',response.data)
+        self.assertEqual(self.sql('SELECT caminho,dados FROM arquivos'),[('uploads/perfil2.jpg',b'other-account-image')])
+        self.assertEqual(account_before,self.sql('SELECT * FROM usuario WHERE id_usuario=1'))
+        self.assertEqual(self.a.get('/static/uploads/perfil1.jpg').status_code,404)
+        self.a.post('/remover_foto_perfil',data=submitted)
+        self.assertEqual(self.sql('SELECT count(*) FROM arquivos')[0][0],1)
     def test_logout_revokes_copied_cookie(self):
         copied=self.a.get_cookie(main.app.config['SESSION_COOKIE_NAME']).value
         self.assertEqual(self.a.get('/logout').status_code,200)

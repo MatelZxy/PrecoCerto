@@ -296,6 +296,20 @@ def perfil():
         cursor.close()  # FECHA A CONVERSA COM O BANCO
 
 
+@app.route('/remover_foto_perfil', methods=['POST'])
+def remover_foto_perfil():
+    # The authenticated session selects the photo; client IDs/paths are ignored.
+    user=session['id_usuario']
+    cursor=con.cursor()
+    try:
+        cursor.execute('DELETE FROM arquivos WHERE caminho = ? AND id_usuario = ?',
+                       (f'uploads/perfil{user}.jpg',user))
+        con.commit()
+        flash('Foto removida. O avatar azul padrão foi restaurado.')
+        return redirect(url_for('perfil'))
+    finally:cursor.close()
+
+
 # ROTA QUE DIRECIONA PARA A PÁGINA EDITAR PERFIL
 @app.route('/editar_perfil/<int:id>', methods=['GET', 'POST'])
 def editar_perfil(id):

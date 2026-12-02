@@ -42,3 +42,16 @@
 @media(min-width:768px) and (max-width:1199px){.form-insumo{grid-template-columns:1fr}.parte-titulo-pesquisa{align-items:stretch;flex-direction:column}.form-pesquisa{max-width:none;width:100%}}
 @media(max-width:767px){.form-insumo{min-width:0;grid-template-columns:1fr}.workflow-panel{display:block}.hero-workspace .recipe-flow{flex-wrap:wrap}}
 @media print{.sidebar,.topbar,.app-footer,.heading-actions,.row-actions,.grupo-botoes,.filter-toolbar{display:none!important}.workspace{margin:0}.app-main{padding:0}.panel{break-inside:avoid}}
+
+
+/* Cabeçalho e valores compartilham a mesma borda de alinhamento. */
+th.numeric{text-align:right;font-variant-numeric:tabular-nums}
+th.actions-cell,td.actions-cell{text-align:left}
+@media(min-width:768px){
+  th.actions-cell,td.actions-cell{width:1%;white-space:nowrap}
+  .row-actions,.grupo-botoes,td .acoes{flex-wrap:nowrap;justify-content:flex-start}
+  .row-actions form,.grupo-botoes form,td .acoes form{display:flex;align-items:center;flex-shrink:0}
+  .row-actions .btn,td .botao-editar,td .botao-historico,td .botao-deletar,td .botao_ver_insumos{min-height:40px;min-width:58px;line-height:20px}
+  .row-actions,.grupo-botoes,td .acoes{min-height:40px}
+}
+@media(min-width:768px) and (max-width:1199px){th.numeric{white-space:normal;min-width:90px}}

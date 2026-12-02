@@ -43,9 +43,13 @@ document.querySelectorAll('table').forEach((table,index)=>{
   table.classList.add('mobile-cards');table.setAttribute('role','table');
   table.querySelectorAll('thead,tbody').forEach(group=>group.setAttribute('role','rowgroup'));
   table.querySelectorAll('tr').forEach(row=>row.setAttribute('role','row'));
-  table.querySelectorAll('th').forEach(th=>{th.scope='col';th.setAttribute('role','columnheader');});
+  table.querySelectorAll('th').forEach(th=>{
+    th.scope='col';th.setAttribute('role','columnheader');
+    if(/custo|preço|estoque|quantidade|margem|lucro|acréscimo/i.test(th.textContent))th.classList.add('numeric');
+  });
   table.querySelectorAll('tbody tr').forEach(row=>[...row.cells].forEach((cell,i)=>{
     cell.dataset.label=headings[i]||'';cell.setAttribute('role','cell');
+    if(/^Ações?$|^Ação$/i.test(headings[i]||''))cell.classList.add('actions-cell');
     if(/custo|preço|estoque|quantidade|margem|lucro|acréscimo/i.test(headings[i]||''))cell.classList.add('numeric');
   }));
   if(!table.querySelector('caption')){const caption=table.createCaption();caption.className='sr-only';caption.textContent=table.closest('section')?.querySelector('h2')?.textContent||document.querySelector('h1')?.textContent||'Dados';}
@@ -87,4 +91,4 @@ document.querySelectorAll('input,select,textarea').forEach(input=>{
   });
   input.addEventListener('input',()=>{if(input.validity.valid){input.removeAttribute('aria-invalid');const error=input.closest('.field')?.querySelector('.field-error');if(error){input.setAttribute('aria-describedby',(input.getAttribute('aria-describedby')||'').split(' ').filter(id=>id!==error.id).join(' '));error.remove();}}});
 });
-document.querySelectorAll('img[src*="/uploads/"]').forEach(img=>img.addEventListener('error',()=>{const filename=img.src.includes('perfil')?'icone_perfil.png':'imagem-produto-sem.jpg';img.src=new URL('../img/'+filename,img.src).href;},{once:true}));
+document.querySelectorAll('img[src*="/uploads/"]').forEach(img=>img.addEventListener('error',()=>{const filename=img.src.includes('perfil')?'icone_perfil_aqua.png':'imagem-produto-sem.jpg';img.src=new URL('../img/'+filename,img.src).href;},{once:true}));

@@ -390,7 +390,7 @@ def perfil():
 
         # Procura a foto do perfil do usuário.
         imagem = f'uploads/perfil{id_usuario}.jpg'
-        imagem = imagem_disponivel(imagem, 'img/icone_perfil.png')
+        imagem = imagem_disponivel(imagem, 'img/icone_perfil_aqua.png')
 
         return render_template('perfil.html', usuario=usuario,
                                nome=nome,
@@ -527,7 +527,7 @@ def editar_perfil(id):
 
         # Procura a foto atual para mostrar na tela.
         imagem = f'uploads/perfil{id_usuario}.jpg'
-        imagem = imagem_disponivel(imagem, 'img/icone_perfil.png')
+        imagem = imagem_disponivel(imagem, 'img/icone_perfil_aqua.png')
 
 
 

@@ -87,30 +87,30 @@
 
                     <div class="campo-resumo">
                         <label class="campo-label">Margem de Lucro *</label>
-                        <p class="valor-resumo">{{ produtos[1] }}%</p>
+                        <p class="valor-resumo">{{ produtos[1]|numero_br }}%</p>
                     </div>
                 </div>
 
                 <div class="linha-resumo">
                     <div class="campo-resumo">
                         <label class="campo-label">Custo Total</label>
-                        <p class="valor-resumo">R$ {{ produtos[5] }}</p>
+                        <p class="valor-resumo">R$ {{ produtos[5]|numero_br }}</p>
                     </div>
 
                     <div class="campo-resumo">
                         <label class="campo-label">Sugestão de preço de venda</label>
-                        <p class="valor-resumo">R$ {{ produtos[3] }}</p>
+                        <p class="valor-resumo">R$ {{ produtos[3]|numero_br }}</p>
                     </div>
                 </div>
 
                 <div class="campo-resumo">
                     <label class="campo-label">Preço de Venda *</label>
-                    <p class="valor-resumo">R$ {{ produtos[2] }}</p>
+                    <p class="valor-resumo">R$ {{ produtos[2]|numero_br }}</p>
                 </div>
 
                 <div class="campo-resumo">
                     <label class="campo-label">Lucro por unidade</label>
-                    <p class="valor-resumo">{{ produtos[4] }}%</p>
+                    <p class="valor-resumo">{{ produtos[4]|numero_br }}%</p>
                 </div>
 
                 <div class="botoes">

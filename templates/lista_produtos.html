@@ -80,10 +80,10 @@
                             {% for produto in produtos %}
                             <tr>
                                 <td class="celula-nome"><span class="rotulo">Nome</span>{{ produto[1] }}</td>
-                                <td class="celula-custo"><span class="rotulo">Custo total</span>R$ {{ produto[3] }}</td>
-                                <td class="celula-preco"><span class="rotulo">Preço de venda</span>R$ {{ produto[5] }}</td>
-                                <td class="celula-margem"><span class="rotulo">Margem</span><span class="margem">{{ produto[2] }}%</span></td>
-                                <td class="celula-lucro"><span class="rotulo">Lucro por unidade</span>{{ produto[6] }} %</td>
+                                <td class="celula-custo"><span class="rotulo">Custo total</span>R$ {{ produto[3]|numero_br }}</td>
+                                <td class="celula-preco"><span class="rotulo">Preço de venda</span>R$ {{ produto[5]|numero_br }}</td>
+                                <td class="celula-margem"><span class="rotulo">Margem</span><span class="margem">{{ produto[2]|numero_br }}%</span></td>
+                                <td class="celula-lucro"><span class="rotulo">Lucro por unidade</span>{{ produto[6]|numero_br }} %</td>
                                 <td class="celula-acoes"><span class="rotulo">Ações</span>
                                     <div class="acoes">
                                         <a class="botao-editar" href="{{ url_for('editar_produto', id_produto=produto[0]) }}">Editar</a>

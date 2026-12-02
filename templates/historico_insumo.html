@@ -67,9 +67,9 @@
                         <tbody>
                             {% for item in historico %}
                             <tr>
-                                <td class="celula-custo-anterior"><span class="rotulo">Custo anterior</span>R$ {{(item[1]) }}</td>
-                                <td class="celula-custo-novo"><span class="rotulo">Custo novo</span>R$ {{(item[2]) }}</td>
-                                <td class="celula-data"><span class="rotulo">Data da alteração</span>{{ item[3].strftime('%d/%m/%Y %H:%M') }}</td>
+                                <td class="celula-custo-anterior"><span class="rotulo">Custo anterior</span>R$ {{ (item[1])|numero_br }}</td>
+                                <td class="celula-custo-novo"><span class="rotulo">Custo novo</span>R$ {{ (item[2])|numero_br }}</td>
+                                <td class="celula-data"><span class="rotulo">Data da alteração</span>{{ item[3]|data_hora_br }}</td>
                             </tr>
                             {% endfor %}
                         </tbody>

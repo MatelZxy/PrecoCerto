@@ -79,12 +79,12 @@
                 <div class="linha">
                     <div class="campo">
                         <label>Custo Total</label>
-                        <p class="valor">R$ {{ produto[3] }}</p>
+                        <p class="valor">R$ {{ produto[3]|numero_br }}</p>
 
                     </div>
                     <div class="campo">
                         <label>Sugestão de preço de venda</label>
-                        <p class="valor">R$ {{  produto[4] }}</p>
+                        <p class="valor">R$ {{ produto[4]|numero_br }}</p>
                     </div>
                 </div>
 
@@ -92,7 +92,7 @@
                 <input type="number" id="preco" name="preco" value="{{ produto[5] }}" min="0" step="0.01" required>
 
                 <label>Lucro por unidade</label>
-                <p class="valor"> {{ produto[6] }}%</p>
+                <p class="valor"> {{ produto[6]|numero_br }}%</p>
 
                 <div class="botoes">
                     <a class="botao" href="{{ url_for('pagina_produtos') }}">Cancelar</a>

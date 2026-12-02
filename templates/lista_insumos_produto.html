@@ -76,7 +76,7 @@
                                 <td class="nome"><span class="rotulo">Nome do insumo</span>{{ insumo[1] }}</td>
                                 <td class="quantidade"><span class="rotulo">Quantidade</span>{{ insumo[5] }}</td>
                                 <td class="unidade"><span class="rotulo">Unidade</span>{{ insumo[2] }}</td>
-                                <td class="custo"><span class="rotulo">Custo</span>R$ {{ "%.2f"|format(insumo[3]) }}</td>
+                                <td class="custo"><span class="rotulo">Custo</span>R$ {{ insumo[3]|numero_br }}</td>
                                 <td class="acoes">
                                     <span class="rotulo">Ações</span>
                                     <div class="grupo-botoes">

@@ -118,7 +118,7 @@
                         </div>
 
                         <p class="num">
-                            R$ {{ "%.2f"|format(total)|replace('.', ',') }}
+                            R$ {{ total|numero_br }}
                         </p>
 
                     </div>
@@ -185,7 +185,7 @@
                                             <td>{{ insumo[2] }}</td>
 
                                             <td>
-                                                R$ {{ "%.2f"|format(insumo[3])|replace('.', ',') }}
+                                                R$ {{ insumo[3]|numero_br }}
                                             </td>
 
                                             <td class="coluna-acoes">
@@ -246,14 +246,14 @@
                                             <td>{{ produto[1] }}</td>
 
                                             <td>
-                                                R$ {{ "%.2f"|format(produto[3])|replace('.', ',') }}
+                                                R$ {{ produto[3]|numero_br }}
                                             </td>
 
                                             <td>
-                                                R$ {{ "%.2f"|format(produto[5])|replace('.', ',') }}
+                                                R$ {{ produto[5]|numero_br }}
                                             </td>
 
-                                            <td>{{ produto[2] }}%</td>
+                                            <td>{{ produto[2]|numero_br }}%</td>
 
                                             <td class="coluna-acoes">
                                                 <div class="acoes">

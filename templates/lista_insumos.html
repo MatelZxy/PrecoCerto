@@ -78,8 +78,8 @@
                             <tr>
                                 <td class="nome"><span class="rotulo">Nome do insumo</span>{{ insumo[1] }}</td>
                                 <td class="unidade"><span class="rotulo">Unidade</span>{{ insumo[2] }}</td>
-                                <td class="custo"><span class="rotulo">Custo unitário</span>R$ {{ insumo[3] }}</td>
-                                <td class="estoque"><span class="rotulo">Estoque</span>{{ insumo[4] }}</td>
+                                <td class="custo"><span class="rotulo">Custo unitário</span>R$ {{ insumo[3]|numero_br }}</td>
+                                <td class="estoque"><span class="rotulo">Estoque</span>{{ insumo[4]|quantidade_br }}</td>
 
                                 <td class="acoes">
                                     <span class="rotulo">Ações</span>

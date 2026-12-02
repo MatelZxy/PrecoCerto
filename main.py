@@ -1,6 +1,9 @@
 from flask import Flask, render_template, request, flash, redirect, url_for, session, send_file
 import fdb
 from database import connect as connect_postgres
+from custos import recalcular_produtos
+from formatacao import numero_br, quantidade_br, data_hora_br
+from zoneinfo import ZoneInfo
 from flask_bcrypt import Bcrypt
 from fpdf import FPDF
 
@@ -64,6 +67,7 @@ def csrf_token():
 
 
 app.jinja_env.globals['csrf_token'] = csrf_token
+app.jinja_env.filters.update(numero_br=numero_br, quantidade_br=quantidade_br, data_hora_br=data_hora_br)
 
 
 def numero(valor):
@@ -486,6 +490,7 @@ def editar_perfil(id):
                                where id_usuario = ?""", (nome, email, senha_hash, mao_obra, id))
 
             session['usuario_nome'] = nome
+            recalcular_produtos(cursor, id_usuario)
 
             con.commit()  # SALVA AS INFORMAÇÕES
 
@@ -908,6 +913,7 @@ def editar_insumo(id):
                 WHERE id_insumos = ? AND id_usuario = ?
             """, (nome, unidade, custo_unitario, estoque, id, id_usuario))
 
+            recalcular_produtos(cursor, id_usuario)
             con.commit()
 
             flash("Insumo editado com sucesso!")
@@ -1167,7 +1173,7 @@ def relatorio_margem_lucro():
     pdf.cell(190, 10, "Relatório de Produtos", new_x='LMARGIN', new_y='NEXT', align='C')
 
     # Adiciona a data de emissão.
-    data_atual = datetime.now().strftime('%d/%m/%Y')
+    data_atual = datetime.now(ZoneInfo(os.environ.get('APP_TIMEZONE', 'America/Sao_Paulo'))).strftime('%d/%m/%Y')
 
     pdf.set_font("Helvetica", '', 10)
     pdf.set_text_color(100, 100, 100)
@@ -1305,7 +1311,7 @@ def relatorio_valor():
     pdf.cell(190, 10, "Relatório de Valores", new_x='LMARGIN', new_y='NEXT', align='C')
 
     # Adiciona a data de emissão.
-    data_atual = datetime.now().strftime('%d/%m/%Y')
+    data_atual = datetime.now(ZoneInfo(os.environ.get('APP_TIMEZONE', 'America/Sao_Paulo'))).strftime('%d/%m/%Y')
 
     pdf.set_font("Helvetica", '', 10)
     pdf.set_text_color(100, 100, 100)
@@ -1439,7 +1445,7 @@ def relatorio_insumos():
     pdf.cell(190, 10, "Relatório de Insumos", new_x='LMARGIN', new_y='NEXT', align='C')
 
     # DATA
-    data_atual = datetime.now().strftime('%d/%m/%Y')
+    data_atual = datetime.now(ZoneInfo(os.environ.get('APP_TIMEZONE', 'America/Sao_Paulo'))).strftime('%d/%m/%Y')
 
     pdf.set_font("Helvetica", '', 10)
     pdf.set_text_color(100, 100, 100)

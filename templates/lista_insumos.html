@@ -44,7 +44,7 @@
                                         <a class="botao-editar" href="{{ url_for('editar_insumo', id=insumo[0]) }}">Editar</a>
                                         <a class="botao-historico" href="{{ url_for('historico_insumo', id=insumo[0]) }}">Histórico</a>
                                         <form action="{{ url_for('deletar_insumo', id=insumo[0]) }}" method="POST">
-<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="_operation" value="{{ operation_token() }}">
                                             <button class="botao-deletar" type="submit">Excluir</button>
                                         </form>
                                     </div>

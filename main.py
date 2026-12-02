@@ -1,7 +1,11 @@
 from flask import Flask, render_template, request, flash, redirect, url_for, session, send_file
 import fdb
 from database import connect as connect_postgres
-from custos import recalcular_produtos
+from custos import recalcular_produtos, decimal_value, dinheiro, custo_insumo
+from decimal import Decimal
+from security import Security, password_ok, email_address
+import business
+from werkzeug.exceptions import HTTPException
 from formatacao import numero_br, quantidade_br, data_hora_br
 from zoneinfo import ZoneInfo
 from flask_bcrypt import Bcrypt
@@ -58,6 +62,7 @@ def get_db():
 
 
 con = LocalProxy(get_db)
+security = Security(app, lambda: con, bcrypt)
 
 
 @app.teardown_appcontext
@@ -81,14 +86,7 @@ app.jinja_env.filters.update(numero_br=numero_br, quantidade_br=quantidade_br, d
 
 
 def numero(valor):
-    # Aceita o formato brasileiro e rejeita NaN/infinito antes de chegar ao SQL.
-    texto = str(valor).strip().replace('R$', '').replace(' ', '')
-    if ',' in texto:
-        texto = texto.replace('.', '').replace(',', '.')
-    resultado = float(texto)
-    if not math.isfinite(resultado):
-        raise ValueError('Número inválido')
-    return resultado
+    return decimal_value(valor)
 
 
 def salvar_foto(arquivo, nome):
@@ -126,12 +124,27 @@ def imagem_disponivel(caminho, padrao):
 
 @app.before_request
 def validar_requisicao():
-    publicos = {'index', 'cadastro_usu', 'cadastrar', 'login_usu', 'static'}
+    publicos = security.PUBLIC
+    if request.endpoint == 'static' and request.view_args.get('filename', '').startswith('uploads/') and not (os.environ.get('DATABASE_URL') or os.environ.get('PGHOST')):
+        # Legacy files are private too. Never trust an arbitrary disk path.
+        import re
+        name=request.view_args['filename']
+        match=re.fullmatch(r'uploads/(perfil|produto)([1-9][0-9]*)\.jpg',name)
+        if not match:abort(404)
+        kind,identifier=match[1],int(match[2])
+        if kind=='perfil' and identifier!=session.get('id_usuario'):abort(404)
+        if kind=='produto':
+            cursor=con.cursor()
+            try:business.product(cursor,session['id_usuario'],identifier)
+            except business.NotFound:abort(404)
+            finally:cursor.close()
     if request.endpoint == 'static' and request.view_args.get('filename', '').startswith('uploads/') and (os.environ.get('DATABASE_URL') or os.environ.get('PGHOST')):
         if 'id_usuario' not in session:
             abort(404)
         cursor = con.cursor()
         try:
+            if 'nome' in request.form and (not request.form['nome'].strip() or len(request.form['nome'])>254):
+                raise ValueError('Nome inválido.')
             cursor.execute('SELECT dados FROM arquivos WHERE caminho = ? AND id_usuario = ?',
                            (request.view_args['filename'], session['id_usuario']))
             arquivo = cursor.fetchone()
@@ -157,6 +170,10 @@ def validar_requisicao():
                     valor = numero(request.form[campo])
                     if valor < 0 or (campo in ('custo_unitario', 'preco', 'quantidade') and valor <= 0):
                         raise ValueError('Informe um valor válido e não negativo.')
+                    if campo in ('mao-de-obra','mao_obra','custo_unitario','preco') and valor!=dinheiro(valor):
+                        raise ValueError('Use até duas casas decimais nos valores monetários.')
+                    if campo=='lucro' and valor!=valor.quantize(Decimal('.0001')):
+                        raise ValueError('Use até quatro casas decimais no acréscimo.')
             for campo in ('unidade', 'unidade_uso'):
                 if campo in request.form and request.form[campo] not in ('1', '2', '3', '4', '5'):
                     raise ValueError('Selecione uma unidade válida.')
@@ -164,6 +181,8 @@ def validar_requisicao():
                 arquivo = request.files.get(campo)
                 if arquivo and arquivo.filename:
                     with Image.open(arquivo) as imagem:
+                        if imagem.width*imagem.height > 16000000:
+                            raise ValueError('Imagem acima do limite de 16 megapixels.')
                         if imagem.format not in ('JPEG', 'PNG', 'WEBP'):
                             raise ValueError('Envie uma imagem JPG, PNG ou WebP.')
                         imagem.verify()
@@ -178,6 +197,10 @@ def validar_requisicao():
             destino = destinos.get(request.endpoint, 'home')
             args = request.view_args if destino == request.endpoint else {}
             return redirect(url_for(destino, **(args or {})))
+        if request.endpoint=='cadastrar_insumo':
+            stock=numero(request.form.get('estoque',''))
+            if stock!=stock.quantize(Decimal('.000001')) or (request.form.get('unidade')=='5' and stock!=stock.to_integral_value()):abort(400)
+        return security.begin_mutation()
 
 
 @app.errorhandler(400)
@@ -210,159 +233,18 @@ def cadastro_usu():
 
 # VERIFICAR SENHA FORTE
 def senha_forte(senha):
-    return (8 <= len(senha.encode('utf-8')) <= 72
-            and any(c.isupper() for c in senha)
-            and any(c.islower() for c in senha)
-            and any(c.isdigit() for c in senha)
-            and any(not c.isalnum() and not c.isspace() for c in senha))
+    return password_ok(senha)
 
 
 @app.route('/cadastrar', methods=['POST'])  # ROTA QUE REALIZA O CADASTRO
 def cadastrar():
-    nome = request.form['nome'].strip().lower()
-    email = request.form['email'].strip().lower()
-    senha = request.form['senha']
-    mao_obra = request.form['mao-de-obra']
-
-    if not nome:
-        flash("O campo nome não pode estar vazio")
-        return redirect(url_for('cadastro_usu'))
-
-    if not mao_obra:  # SE A MÃO DE OBRA NÃO TIVER SIDO INFORMADA
-        flash("Mão de obra não informada!")
-        return redirect(url_for('cadastro_usu'))
-
-    mao_obra = numero(mao_obra)  # CONVERSÃO DE STRING PARA NÚMERO
-
-    # SE A SENHA INSERIDA NÃO ATINGIR TODOS OS REQUISITOS PARA SENHA FORTE
-    if not senha_forte(senha):
-        flash(
-            "Senha fraca! Precisa conter 8 ou mais caracteres, pelo menos uma letra maiúscula, um número e um caracter especial")
-        return redirect(url_for('cadastro_usu'))
-
-    cursor = con.cursor()  # ABRINDO O CURSOR
-
-    try:  # TRATAMENTO DE ERRO
-
-        # SELECIONA O USUARIO QUE POSSUI ESTE EMAIL DIGITADO
-        cursor.execute("""SELECT 1
-                          FROM usuario u
-                          WHERE LOWER(email) = ?""", (email,))
-
-        # CONFERFE SE JÁ TEM ESTE EMAIL CADASTRADO E PEGA SOMENTE ELE
-        confere_email = cursor.fetchone()
-
-        if confere_email:  # SE JA TIVER ESTE EMAIL CADASTRADO
-            flash('Erro: Email já cadastrado')
-            return redirect(url_for('cadastro_usu'))
-
-        if mao_obra < 0:  # SE A MÃO DE OBRA NÃO TIVER SIDO INFORMADA
-            flash("Mão de obra não pode ser negativa!")
-            return redirect(url_for('cadastro_usu'))
-
-        # GERA CRIPITOGRAFIA DE SENHA
-        senha_hash = bcrypt.generate_password_hash(senha).decode('utf-8')
-
-        # EXECUÇÃO DO INSERT - CADASTRO DO USUÁRIO
-        cursor.execute(""" INSERT INTO usuario (nome, email, senha, mao_obra, tentativas)
-                           VALUES (?, ?, ?, ?, ?) returning id_usuario""", (nome, email, senha_hash, mao_obra, 0))
-
-        id_usuario = cursor.fetchone()[0]
-        # Soma o custo de cada insumo. Divide por 1000 quando a receita
-        # usa g/ml e o insumo foi comprado em kg/l.
-        cursor.execute("""
-                       INSERT INTO senhas_utilizadas (id_usuario, senha)
-                       VALUES (?, ?)
-                       """, (id_usuario, senha_hash))
-
-
-
-        con.commit()  # SALVA AS INFORMAÇÕES
-        flash("Usuário cadastrado com sucesso")
-        return redirect(url_for('login_usu'))
-
-
-    except Exception as e:  # SE ACONTECER ALGUM ERRO
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        con.rollback()  # CANCELA AS MODIFICAÇÕES QUE CAUSARIAM ERRO
-        return redirect(url_for('cadastro_usu'))
-
-    finally:
-        cursor.close()  # FECHA A CONVERSA COM O BANCO
+    return security.register()
 
 
 # ROTA QUE REALIZA O LOGIN DE USUÁRIO
 @app.route('/login_usu', methods=['GET', 'POST'])
 def login_usu():
-    if request.method == 'GET':  # SE A PÁGINA DE LOGIN FOI ACESSADA
-        return render_template('login.html')
-
-    email = request.form['email'].strip().lower()
-    senha = request.form['senha']
-
-    cursor = con.cursor()  # ABRINDO O CURSOR
-    try:
-        # SELECIONA OS DADOS QUE PERTENCEM AO EMAIL INSERIDO
-        cursor.execute("""SELECT id_usuario, nome, senha, tentativas
-                          FROM usuario u
-                          WHERE LOWER(u.email) = ? """, (email,))
-
-        # CONFERFE SE JÁ TEM ESTES DADOS DE USUÁRIO CADASTRADO E PEGA SOMENTE ELE
-        usuario = cursor.fetchone()
-
-        if not usuario:  # SE NÃO TIVER ESTE USUÁRIO CADASTRADO
-            flash("Usuário não encontrado")
-            return redirect(url_for('login_usu'))
-
-        # ARMAZENAMENTO DOS CAMPOS DE LOGIN NA VARIAVEL
-        id_usuario, nome, senha_hash, tentativas = usuario
-
-        # SE A QUANTIDADE TENTATIVAS DE LOGIN FOR MAIOR
-        if tentativas >= 3:
-            flash("Usuário Inativo")
-            return redirect(url_for('login_usu'))
-
-        if usuario:  # SE ESTE USUÁRIO ESTIVER CADASTRADO
-            if bcrypt.check_password_hash(senha_hash,
-                                          senha):  # VERIFICA SE A SENHA INSERIDA É IGUAL A QUE FOI CADASTRADA
-
-                # ATUALIZA O NUMERO DE TENTATIVAS PARA ZERO, APOS ACERTAR A SENHA DE USUÁRIO
-                cursor.execute("""UPDATE usuario
-                                  set tentativas = 0
-                                  where id_usuario = ?""", (id_usuario,))
-
-                con.commit()  # SALVA AS INFORMAÇÕES
-
-                session.clear()
-                session['id_usuario'] = id_usuario  # GUARDA O ID DOS USUÁRIOS LOGADOS
-                session['usuario_nome'] = nome  # GUARDA O NOME DOS USUÁRIOS LOGADOS
-
-                flash('Conta logada')
-                return redirect(url_for('home'))
-
-            else:
-
-                # ATUALIZA O NÚMERO DE TENTATIVAS (de um em um) A CADA VEZ QUE ERRAR A SENHA DE CADASTRO
-                cursor.execute("""UPDATE usuario
-                                  set tentativas = tentativas + 1
-                                  where id_usuario = ?""", (id_usuario,))
-
-                con.commit()  # SALVA AS INFORMAÇÕES
-
-                # SE O NÚMERO DE TENTATIVAS FOI MAIOR OU IGUAL A 3
-                if tentativas + 1 >= 3:
-                    flash('Você passou de 3 tentativas! Sua conta foi bloqueada.')
-                else:  # SE AS TENTATIVAS MÁXIMAS AINDA NÃO FOREM ATINGIDAS
-                    flash('Email ou senha inválida')
-                return redirect(url_for('login_usu'))
-        return render_template('login.html')
-
-    except Exception as e:  # SE ACONTECER ALGUM ERRO
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        con.rollback()  # CANCELA AS MODIFICAÇÕES QUE CAUSARIAM ERRO
-        return redirect(url_for('login_usu'))
-    finally:
-        cursor.close()  # FECHA A CONVERSA COM O BANCO
+    return security.login()
 
 
 @app.route('/perfil')  # ROTA DA PAGINA DE PERFIL DO USUARIO
@@ -403,7 +285,10 @@ def perfil():
 
 
 
-    except Exception as e:  # SE ACONTECER ALGUM ERRO
+    except HTTPException:
+        raise
+    except Exception as e:
+        security.log_error('operation_failed',e)  # SE ACONTECER ALGUM ERRO
         flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('home'))
 
@@ -414,136 +299,44 @@ def perfil():
 # ROTA QUE DIRECIONA PARA A PÁGINA EDITAR PERFIL
 @app.route('/editar_perfil/<int:id>', methods=['GET', 'POST'])
 def editar_perfil(id):
-    if id != session['id_usuario']:
-        abort(403)
-
-    cursor = con.cursor()
+    if id != session['id_usuario']:abort(404)
+    cursor=con.cursor()
     try:
-        # SELECIONA OS DADOS QUE PERTENCEM AQUELE ID DE USUÁRIO
-        cursor.execute("""SELECT id_usuario, nome, email, senha, mao_obra
-                          from usuario
-                          WHERE ID_usuario = ?""", (id,))
-
-        # CONFERFE SE JÁ TEM ESTE USUÁRIO CADASTRADO E PEGA SOMENTE ELE
-        usuario = cursor.fetchone()
-
-        if not usuario:  # SE ESTE USUÁRIO NÃO EXISTIR
-            flash('Usuário não encontrado')
-            return redirect(url_for('index'))
-
-        # ARMAZENAMENTO DOS CAMPOS NA VARIAVEL
-        id_usuario, nome, email, senha_atual, mao_obra = usuario
-
-        # ENVIO DOS DADOS INSERIDOS
-        if request.method == 'POST':
-            nome = request.form['nome'].strip().lower()
-            email = request.form['email'].strip().lower()
-            nova_senha = request.form['senha'].strip()
-            mao_obra = request.form['mao_obra']
-
-            if not nome:
-                flash("O campo nome não pode estar vazio")
-
-                return redirect(url_for('editar_perfil', id=id_usuario))
-
-            # SELECIONA AS SENHAS ANTIGAS DO USUÁRIO (da mais recente pra mais antiga)
-            cursor.execute("""SELECT first 3 senha
-                              FROM senhas_utilizadas
-                              WHERE id_usuario = ?
-                                order by id_senhas_utilizadas desc
-                           """, (id_usuario,))
-
-            # CONFERE E PEGA TODAS AS SENHAS QUE PERTENCEM AO USUÁRIO
-            senhas_antigas = cursor.fetchall()
-
-
-            # VERIFICAÇÃO DAS 3 ÚLTIMAS SENHAS
-            #contador = 0  # CONTROLE DE QUANTAS SENHAS FORAM VERIFICADAS
-
-            # SELECIONA O USUARIO QUE POSSUI ESTE NOVO EMAIL DIGITADO
-            cursor.execute("""SELECT id_usuario
-                              FROM usuario
-                              WHERE LOWER(email) = ? """, (email,))
-
-            # CONFERFE SE JÁ TEM ESTE EMAIL CADASTRADO E PEGA SOMENTE ELE
-            email_ja_cadastrado = cursor.fetchone()
-
-            if email_ja_cadastrado:  # SE JA TIVER ESTE EMAIL CADASTRADO EM ALGUM USUÁRIO
-                if email_ja_cadastrado[0] != id_usuario:  # SE ESSE EMAIL PERTENCE A UM ID DIFERENTE DESTE USUÁRIO
-                    flash('Erro: Email já utilizado por outro usuário')
-
-                    return redirect(url_for('editar_perfil', id=id_usuario))
-
-            # ANALISA UMA SENHA ANTIGA POR VEZ, ENTRE TODAS AS VERIFICADAS
-            for senha_antiga in senhas_antigas:
-
-                    # VERIFICA SE A NOVA SENHA É IGUAL A UMA DAS QUE FORAM CADASTRADAS
-                if bcrypt.check_password_hash(senha_antiga[0], nova_senha):
-                    flash('Você não pode usar uma das últimas 3 senhas.')
-
-                    return redirect(url_for('editar_perfil', id=id_usuario))
-
-
-
-            # GUARDA A SENHA ATUAL NA TABELA
-            if nova_senha:
-                cursor.execute("""
-                               INSERT INTO senhas_utilizadas (id_usuario, senha)
-                               VALUES (?, ?)""", (id_usuario, senha_atual))
-
-            if nova_senha == "":
-                senha_hash = senha_atual
-            else:
-                if not senha_forte(nova_senha):
-                    flash("Senha fraca")
-                    return redirect(url_for('perfil'))
-
-                # GERA CRIPITOGRAFIA DA NOVA SENHA
-                senha_hash = bcrypt.generate_password_hash(nova_senha).decode('utf-8')
-
-            # ALTERAÇÃO/ EDIÇÃO DOS DADOS DO USUÁRIO
-            cursor.execute(""" UPDATE usuario
-                               SET nome     = ?,
-                                   email    = ?,
-                                   senha    = ?,
-                                   mao_obra = ?
-                               where id_usuario = ?""", (nome, email, senha_hash, mao_obra, id))
-
-            session['usuario_nome'] = nome
-            recalcular_produtos(cursor, id_usuario)
-
-            con.commit()  # SALVA AS INFORMAÇÕES
-
-
-
-            # Pega e salva a nova foto enviada no formulário.
-            foto_perfil = request.files.get('foto_perfil')
-            if foto_perfil and foto_perfil.filename:
-                salvar_foto(foto_perfil, f'perfil{id_usuario}.jpg')
-
+        cursor.execute('SELECT id_usuario,nome,email,senha,mao_obra FROM usuario WHERE id_usuario = ?', (id,))
+        usuario=cursor.fetchone()
+        if not usuario:abort(404)
+        if request.method=='POST':
+            name=request.form.get('nome','').strip()
+            email=email_address(request.form.get('email',''))
+            password=request.form.get('senha','')
+            changed=email!=usuario[2].lower() or bool(password)
+            if changed and not security.verify_password(usuario[3],request.form.get('current_password','')):
+                raise ValueError('Confirme sua senha atual para mudar o e-mail ou a senha.')
+            if password and not password_ok(password):raise ValueError('Use uma senha de 15 a 128 caracteres.')
+            hashed=security.hash_password(password) if password else usuario[3]
+            labor=numero(request.form['mao_obra'])
+            # RLS also allows looking up the proposed e-mail for duplicate detection.
+            security.scope(auth_email=email)
+            cursor.execute('SELECT id_usuario FROM usuario WHERE LOWER(email) = ?', (email,))
+            duplicate=cursor.fetchone()
+            if duplicate and duplicate[0]!=id:raise ValueError('Não foi possível usar esse e-mail.')
+            cursor.execute('UPDATE usuario SET nome = ?, email = ?, senha = ?, mao_obra = ? WHERE id_usuario = ?', (name,email,hashed,labor,id))
+            recalcular_produtos(cursor,id)
+            photo=request.files.get('foto_perfil')
+            if photo and photo.filename:salvar_foto(photo,f'perfil{id}.jpg')
+            if changed:
+                cursor.execute('DELETE FROM sessoes WHERE id_usuario = ?', (id,))
+                cursor.execute('DELETE FROM password_resets WHERE id_usuario = ?', (id,))
             con.commit()
-            flash("Usuário editado com sucesso")
-            return redirect(url_for('perfil'))
-
-        # Procura a foto atual para mostrar na tela.
-        imagem = f'uploads/perfil{id_usuario}.jpg'
-        imagem = imagem_disponivel(imagem, 'img/icone_perfil_aqua.png')
-
-
-
-        # REDIRECIONAMENTO PARA A PÁGINA 'EDITAR PERFIL'
-        return render_template('editar_perfil.html', usuario=usuario, imagem=imagem)
-
-
-
-    except Exception as e:  # SE ACONTECER ALGUM ERRO
-        con.rollback()  # CANCELA AS INFORMAÇÕES
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for('perfil'))
-
-
-    finally:
-        cursor.close()  # FECHA A CONVERSA COM O BANCO
+            if changed:
+                session.clear();flash('Dados de acesso atualizados. Entre novamente.');return redirect(url_for('login_usu'))
+            session['usuario_nome']=name
+            flash('Perfil atualizado.');return redirect(url_for('perfil'))
+        image=imagem_disponivel(f'uploads/perfil{id}.jpg','img/icone_perfil_aqua.png')
+        return render_template('editar_perfil.html',usuario=usuario,imagem=image)
+    except ValueError as exc:
+        con.rollback();flash(str(exc),'erro');return redirect(url_for('editar_perfil',id=id))
+    finally:cursor.close()
 
 
 
@@ -611,7 +404,7 @@ def home():
 
     # Calcula o valor total gasto com insumos.
     for valor in valores:
-        total += float(valor[0])
+        total += decimal_value(valor[0])
 
     cursor.execute("""
         SELECT id_insumos FROM insumos
@@ -657,17 +450,9 @@ def home():
 
 
 # ROTA QUE PERMITE SAIR DA CONTA
-@app.route('/logout')
+@app.route('/logout', methods=['GET','POST'])
 def logout():
-    if 'id_usuario' in session:  # SE O USUÁRIO ESTIVER NA SESSÃO - LOGADO
-        session.pop('id_usuario', None)  # REMOVER O USUARIO/ID DA LISTA
-        session.pop('usuario_nome', None)
-        flash('Logout com sucesso')
-
-    else:
-        flash('Nenhuma conta está logada')
-
-    return redirect(url_for('login_usu'))  # REDIRECIONA PARA PAGINA DE LOGIN
+    return security.logout()
 
 
 
@@ -737,7 +522,10 @@ def cadastrar_insumo():
         flash("Insumo cadastrado com sucesso")
         return redirect(url_for('pagina_insumos'))
 
+    except HTTPException:
+        raise
     except Exception as e:
+        security.log_error('operation_failed',e)
         flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         con.rollback()
         return redirect(url_for('adicionar_insumo'))
@@ -805,6 +593,7 @@ def cadastrar_produto():
         if foto_produto and foto_produto.filename:
             salvar_foto(foto_produto, f'produto{id_produto}.jpg')
 
+        recalcular_produtos(cursor, id_usuario)
         con.commit()
 
         session['id_produto'] = id_produto
@@ -812,7 +601,10 @@ def cadastrar_produto():
         flash("Produto cadastrado com sucesso!")
         return redirect(url_for('adicionar_insumo_produto'))
 
+    except HTTPException:
+        raise
     except Exception as e:
+        security.log_error('operation_failed',e)
         con.rollback()
         flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('adicionar_produto'))
@@ -863,91 +655,31 @@ def lista_insumos():
 
 @app.route('/editar_insumo/<int:id>', methods=['GET', 'POST'])
 def editar_insumo(id):
-
-    if 'id_usuario' not in session:
-        flash("Você precisa estar logado!")
-        return redirect(url_for('login_usu'))
-
-    id_usuario = session['id_usuario']
-    cursor = con.cursor()
-
+    user=session['id_usuario'];cursor=con.cursor()
     try:
-        cursor.execute("""
-            SELECT id_insumos, nome, unidade, custo_unitario, estoque
-            FROM insumos
-            WHERE id_insumos = ? AND id_usuario = ?
-        """, (id, id_usuario))
-
-        insumos = cursor.fetchone()
-
-        if not insumos:
-            flash("Insumo não encontrado!")
-            return redirect(url_for('pagina_insumos'))
-
-        if request.method == 'POST':
-
-            nome = request.form['nome'].strip().lower()
-            unidade = int(request.form['unidade'])
-            custo_unitario = numero(request.form['custo_unitario'])
-            estoque = numero(request.form['estoque'])
-
-            if not nome:
-                flash("O nome não pode estar vazio!")
-                return redirect(url_for('editar_insumo', id=id))
-
-            if unidade not in (1, 2, 3, 4, 5):
-                flash("Unidade inválida!")
-                return redirect(url_for('editar_insumo', id=id))
-
-            if custo_unitario <= 0 or estoque < 0:
-                flash("Custo ou estoque inválido!")
-                return redirect(url_for('editar_insumo', id=id))
-
-            cursor.execute("""
-                SELECT 1 FROM insumos
-                WHERE nome = ? AND id_usuario = ? AND id_insumos <> ?
-            """, (nome, id_usuario, id))
-
-            if cursor.fetchone():
-                flash("Insumo já cadastrado!")
-                return redirect(url_for('editar_insumo', id=id))
-
-            # Guarda o custo atual antes de atualizar o insumo.
-            custo_anterior = float(insumos[3])
-
-            # Registra no histórico somente quando o custo muda.
-            if round(custo_anterior, 2) != round(custo_unitario, 2):
-
-                cursor.execute("""
-                    INSERT INTO historico_custo_insumos
-                    (id_insumos, id_usuario, nome_insumo,
-                     custo_anterior, custo_novo)
-                    VALUES (?, ?, ?, ?, ?)
-                """, (id, id_usuario, nome,
-                      custo_anterior, custo_unitario))
-
-            # ATUALIZA O INSUMO
-            cursor.execute("""
-                UPDATE insumos
-                SET nome = ?, unidade = ?, custo_unitario = ?, estoque = ?
-                WHERE id_insumos = ? AND id_usuario = ?
-            """, (nome, unidade, custo_unitario, estoque, id, id_usuario))
-
-            recalcular_produtos(cursor, id_usuario)
-            con.commit()
-
-            flash("Insumo editado com sucesso!")
-            return redirect(url_for('pagina_insumos'))
-
-        return render_template('editar_insumo.html', insumo=insumos)
-
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for('pagina_insumos'))
-
-    finally:
-        cursor.close()
+        cursor.execute('SELECT id_insumos,nome,unidade,custo_unitario,estoque,version FROM insumos WHERE id_insumos = ? AND id_usuario = ?', (id,user))
+        row=cursor.fetchone()
+        if not row:abort(404)
+        if request.method=='POST':
+            business.version_check(row[5],request.form.get('_version'))
+            name=request.form['nome'].strip().lower();unit=int(request.form['unidade'])
+            cost=dinheiro(request.form['custo_unitario']);stock=numero(request.form['estoque'])
+            if stock!=stock.quantize(Decimal('.000001')):raise ValueError('Use até seis casas decimais no estoque.')
+            if unit==5 and stock!=stock.to_integral_value():raise ValueError('Estoque por unidade exige quantidade inteira.')
+            if unit!=row[2]:
+                cursor.execute('SELECT 1 FROM insumos_utilizado WHERE id_insumos = ? AND id_usuario = ?', (id,user))
+                if cursor.fetchone():raise ValueError('Remova o insumo das receitas antes de mudar sua unidade de compra.')
+            cursor.execute('SELECT 1 FROM insumos WHERE nome = ? AND id_usuario = ? AND id_insumos <> ?', (name,user,id))
+            if cursor.fetchone():raise ValueError('Insumo já cadastrado.')
+            if dinheiro(row[3])!=cost:
+                cursor.execute('INSERT INTO historico_custo_insumos (id_insumos,id_usuario,nome_insumo,custo_anterior,custo_novo) VALUES (?,?,?,?,?)',(id,user,name,row[3],cost))
+            cursor.execute('UPDATE insumos SET nome = ?,unidade = ?,custo_unitario = ?,estoque = ?,version = version + 1 WHERE id_insumos = ? AND id_usuario = ?', (name,unit,cost,stock,id,user))
+            recalcular_produtos(cursor,user);con.commit();flash('Insumo atualizado.');return redirect(url_for('lista_insumos'))
+        return render_template('editar_insumo.html',insumo=row)
+    except business.StaleRecord:con.rollback();abort(409)
+    except ValueError as exc:
+        con.rollback();flash(str(exc),'erro');return redirect(url_for('editar_insumo',id=id))
+    finally:cursor.close()
 
 
 @app.route('/historico_insumo/<int:id>')
@@ -994,7 +726,10 @@ def historico_insumo(id):
             historico=historico
         )
 
+    except HTTPException:
+        raise
     except Exception as e:
+        security.log_error('operation_failed',e)
         flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('pagina_insumos'))
 
@@ -1004,68 +739,12 @@ def historico_insumo(id):
 
 @app.route('/deletar_insumo_home/<int:id>', methods=['POST'])
 def deletar_insumo_home(id):
-    cursor = con.cursor()
-
-    try:
-        cursor.execute('SELECT 1 FROM insumos WHERE id_insumos = ? AND id_usuario = ?', (id, session['id_usuario']))
-        if not cursor.fetchone():
-            return render_template('erro.html', mensagem='Registro não encontrado.'), 404
-
-        cursor.execute("""SELECT 1 FROM insumos_utilizado
-                          WHERE id_insumos = ?""", (id,))
-
-        insumo_utilizado = cursor.fetchone()
-
-        if insumo_utilizado:
-            flash("Erro: Este insumo está vinculado a um produto!")
-            return redirect(url_for("home"))
-
-        cursor.execute("""DELETE FROM insumos WHERE id_insumos = ?""", (id,))
-        con.commit()
-
-        flash("Insumo deletado com sucesso!")
-        return redirect(url_for("home"))
-
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for("home"))
-
-    finally:
-        cursor.close()
+    return delete_owned(id,'ingredient')
 
 
 @app.route('/deletar_insumo/<int:id>', methods=['POST'])
 def deletar_insumo(id):
-    cursor = con.cursor()
-
-    try:
-        cursor.execute('SELECT 1 FROM insumos WHERE id_insumos = ? AND id_usuario = ?', (id, session['id_usuario']))
-        if not cursor.fetchone():
-            return render_template('erro.html', mensagem='Registro não encontrado.'), 404
-
-        cursor.execute("""SELECT 1 FROM insumos_utilizado
-                          WHERE id_insumos = ?""", (id,))
-
-        insumo_utilizado = cursor.fetchone()
-
-        if insumo_utilizado:
-            flash("Erro: Este insumo está vinculado a um produto!")
-            return redirect(url_for("pagina_insumos"))
-
-        cursor.execute("""DELETE FROM insumos WHERE id_insumos = ?""", (id,))
-        con.commit()
-
-        flash("Insumo deletado com sucesso!")
-        return redirect(url_for("pagina_insumos"))
-
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for("pagina_insumos"))
-
-    finally:
-        cursor.close()
+    return delete_owned(id,'ingredient')
 
 
 
@@ -1105,7 +784,10 @@ def pesquisa_insumos():
             flash('Nenhum insumo encontrado.')
         return render_template('pesquisa_insumo.html', insumos=insumos)
 
+    except HTTPException:
+        raise
     except Exception as e:
+        security.log_error('operation_failed',e)
         flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('home'))
 
@@ -1573,188 +1255,37 @@ def relatorio_insumos():
 
 @app.route('/editar_produto/<int:id_produto>', methods=['GET', 'POST'])
 def editar_produto(id_produto):
-
-    if 'id_usuario' not in session:
-        flash("Você precisa estar logado!")
-        return redirect(url_for('login_usu'))
-
-    id_usuario = session['id_usuario']
-    cursor = con.cursor()
-
+    user=session['id_usuario'];cursor=con.cursor()
     try:
-        cursor.execute("""
-            SELECT id_produto, nome, margem_lucro, custo_total,
-                   sugestao, preco, lucro_unidade
-            FROM produtos
-            WHERE id_produto = ? AND id_usuario = ?
-        """, (id_produto, id_usuario))
-
-        produtos = cursor.fetchone()
-
-        if not produtos:
-            flash("Produto não encontrado!")
-            return redirect(url_for('pagina_produtos'))
-
-        # Define o caminho da foto atual do produto.
-        session['id_produto'] = id_produto
-        imagem = f'uploads/produto{id_produto}.jpg'
-
-        if request.method == 'POST':
-
-            nome = request.form['nome'].strip().lower()
-            margem_lucro = numero(request.form['lucro'])
-            preco = numero(request.form['preco'])
-
-            if margem_lucro < 0:
-                flash("Margem de lucro não pode ter um valor negativo!")
-                return redirect(url_for('editar_produto', id_produto=id_produto))
-
-            if preco <= 0:
-                flash("Preço deve ser maior que zero!")
-                return redirect(url_for('editar_produto', id_produto=id_produto))
-
-            cursor.execute("""
-                SELECT 1
-                FROM produtos
-                WHERE nome = ? AND id_usuario = ? AND id_produto != ?
-            """, (nome, id_usuario, id_produto))
-
-            if cursor.fetchone():
-                flash("Erro: Produto já cadastrado!")
-                return redirect(url_for('editar_produto', id_produto=id_produto))
-
-            custo_total = float(produtos[3] or 0)
-            sugestao = round(custo_total * (1 + margem_lucro / 100), 2)
-
-            if custo_total > 0:
-                lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2) if custo_total > 0 else 0
-            else:
-                lucro_unidade = 0
-
-            cursor.execute("""
-                UPDATE produtos
-                SET nome = ?,
-                    margem_lucro = ?,
-                    preco = ?,
-                    sugestao = ?,
-                    lucro_unidade = ?
-                WHERE id_produto = ? AND id_usuario = ?
-            """, (nome, margem_lucro, preco, sugestao,
-                  lucro_unidade, id_produto, id_usuario))
-
-            # Pega e salva uma nova foto, se foi enviada.
-            foto_produto = request.files.get('foto_produto')
-
-            if foto_produto and foto_produto.filename:
-                salvar_foto(foto_produto, f'produto{id_produto}.jpg')
-
-            con.commit()
-
-            if lucro_unidade < 0:
-                flash("Atenção! Este produto está dando prejuízo!")
-
-            flash("Produto editado com sucesso!")
-            return redirect(url_for('pagina_produtos'))
-
-        imagem = imagem_disponivel(imagem, 'img/imagem-produto-sem.jpg')
-
-        return render_template(
-            'editar_produto.html',
-            produto=produtos,
-            imagem=imagem
-        )
-
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for('pagina_produtos'))
-
-    finally:
-        cursor.close()
+        cursor.execute('SELECT id_produto,nome,margem_lucro,custo_total,sugestao,preco,lucro_unidade,version FROM produtos WHERE id_produto = ? AND id_usuario = ?', (id_produto,user))
+        row=cursor.fetchone()
+        if not row:abort(404)
+        session['id_produto']=id_produto
+        if request.method=='POST':
+            business.version_check(row[7],request.form.get('_version'))
+            name=request.form['nome'].strip().lower()
+            cursor.execute('SELECT 1 FROM produtos WHERE nome = ? AND id_usuario = ? AND id_produto <> ?', (name,user,id_produto))
+            if cursor.fetchone():raise ValueError('Produto já cadastrado.')
+            cursor.execute('UPDATE produtos SET nome = ?, margem_lucro = ?, preco = ? WHERE id_produto = ? AND id_usuario = ?', (name,numero(request.form['lucro']),dinheiro(request.form['preco']),id_produto,user))
+            recalcular_produtos(cursor,user)
+            photo=request.files.get('foto_produto')
+            if photo and photo.filename:salvar_foto(photo,f'produto{id_produto}.jpg')
+            con.commit();flash('Produto atualizado.');return redirect(url_for('lista_produtos'))
+        image=imagem_disponivel(f'uploads/produto{id_produto}.jpg','img/imagem-produto-sem.jpg')
+        return render_template('editar_produto.html',produto=row,imagem=image)
+    except business.StaleRecord:con.rollback();abort(409)
+    except ValueError as exc:
+        con.rollback();flash(str(exc),'erro');return redirect(url_for('editar_produto',id_produto=id_produto))
+    finally:cursor.close()
 
 @app.route('/deletar_produto/<int:id>', methods=['POST'])
 def deletar_produto(id):
-    if 'id_usuario' not in session:
-        return redirect(url_for('login_usu'))
-
-    id_usuario = session['id_usuario']
-    cursor = con.cursor()
-
-    try:
-        cursor.execute("""
-            SELECT id_produto
-            FROM produtos
-            WHERE id_produto = ? AND id_usuario = ?
-        """, (id, id_usuario))
-
-        if not cursor.fetchone():
-            flash("Produto não encontrado!")
-            return redirect(url_for('pagina_produtos'))
-
-        # Busca os insumos utilizados pelo produto.
-        cursor.execute("""
-            SELECT i.id_insumos, i.estoque, i.unidade, iu.quantidade
-            FROM insumos_utilizado iu
-            INNER JOIN insumos i ON i.id_insumos = iu.id_insumos
-            WHERE iu.id_produto = ?
-            AND i.id_usuario = ?
-        """, (id, id_usuario))
-
-        insumos = cursor.fetchall()
-
-        # Devolve as quantidades ao estoque.
-        for insumo in insumos:
-            id_insumo = insumo[0]
-            estoque = float(insumo[1] or 0)
-            unidade = insumo[2]
-            quantidade = float(insumo[3] or 0)
-
-            if unidade == 1 or unidade == 3:
-                quantidade_estoque = quantidade / 1000
-            else:
-                quantidade_estoque = quantidade
-
-            novo_estoque = estoque + quantidade_estoque
-
-            cursor.execute("""
-                UPDATE insumos
-                SET estoque = ?
-                WHERE id_insumos = ?
-                AND id_usuario = ?
-            """, (novo_estoque, id_insumo, id_usuario))
-
-        # Exclui os insumos utilizados na receita.
-        cursor.execute("""
-            DELETE FROM insumos_utilizado
-            WHERE id_produto = ?
-        """, (id,))
-
-        # Exclui o produto.
-        cursor.execute("""
-            DELETE FROM produtos
-            WHERE id_produto = ?
-            AND id_usuario = ?
-        """, (id, id_usuario))
-
-        con.commit()
-        flash("Produto deletado e quantidades devolvidas ao estoque!")
-
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-
-    finally:
-        cursor.close()
-
-    return redirect(url_for('pagina_produtos'))
+    return delete_owned(id,'product')
 
 
 @app.route('/deletar_produto_home/<int:id>', methods=['POST'])
 def deletar_produto_home(id):
-    resposta = deletar_produto(id)
-    if resposta.status_code == 302:
-        return redirect(url_for('home'))
-    return resposta
+    return delete_owned(id,'product')
 
 
 @app.route('/adicionar_insumo_produto')
@@ -1782,7 +1313,10 @@ def adicionar_insumo_produto(): #PAGINA DO +
             return redirect(url_for('adicionar_produto'))
 
         return redirect(url_for('adicionando_insumo_produto'))
+    except HTTPException:
+        raise
     except Exception as e:
+        security.log_error('operation_failed',e)
         flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('adicionar_produto'))
     finally:
@@ -1793,124 +1327,15 @@ def adicionar_insumo_produto(): #PAGINA DO +
 
 @app.route('/adicionando_insumo_produto')
 def adicionando_insumo_produto():
-
-    # Confere se o usuário e o produto estão na sessão.
-    if 'id_usuario' not in session:
-        return redirect(url_for('login_usu'))
-
-    if 'id_produto' not in session:
-        return redirect(url_for('adicionar_produto'))
-
-    # Pega os identificadores e abre o banco.
-    id_usuario = session['id_usuario']
-    id_produto = session['id_produto']
-
-    cursor = con.cursor()
-
+    product_id=session.get('id_produto')
+    if not product_id:return redirect(url_for('adicionar_produto'))
+    cursor=con.cursor()
     try:
-        # Busca o valor da mão de obra.
-        cursor.execute("""
-            SELECT mao_obra FROM usuario
-            WHERE id_usuario = ?
-        """, (id_usuario,))
-        usuario = cursor.fetchone()
-
-        # Busca os dados do produto atual.
-        cursor.execute("""
-            SELECT nome, margem_lucro, preco
-            FROM produtos
-            WHERE id_produto = ? AND id_usuario = ?
-        """, (id_produto, id_usuario))
-
-        produto = cursor.fetchone()
-
-        if not usuario or not produto:
-            flash('Usuário ou produto não encontrado!')
-            return redirect(url_for('home'))
-
-        # Busca custos, quantidades e unidades dos insumos.
-        cursor.execute("""
-            SELECT i.custo_unitario, iu.quantidade,
-                   i.unidade, iu.unidade
-            FROM insumos_utilizado iu
-            INNER JOIN insumos i ON i.id_insumos = iu.id_insumos
-            WHERE iu.id_produto = ?
-        """, (id_produto,))
-
-        insumos = cursor.fetchall()
-
-        # Soma o custo dos insumos usados no produto.
-        total_insumos = 0
-
-        for insumo in insumos:
-            custo = float(insumo[0])
-            quantidade = float(insumo[1])
-            unidade_insumo = insumo[2]
-            unidade_usada = insumo[3]
-
-            # Ajusta o custo conforme as unidades usadas.
-            if unidade_insumo == 1 and unidade_usada == 2:
-                total_insumos += custo * quantidade / 1000
-
-            elif unidade_insumo == 3 and unidade_usada == 4:
-                total_insumos += custo * quantidade / 1000
-
-            elif unidade_insumo == unidade_usada:
-                total_insumos += custo * quantidade
-
-            else:
-                flash('Unidade incompatível com o insumo!')
-                return redirect(url_for('adicionar_insumo_produto'))
-
-        # Usa zero se a mão de obra não estiver preenchida.
-        mao_obra = float(usuario[0] or 0)
-
-        # Calcula custo total, preço sugerido e lucro.
-        custo_total = round(total_insumos + mao_obra, 2)
-
-        margem = float(produto[1])
-        preco = float(produto[2])
-
-        sugestao = round(custo_total + (custo_total * margem / 100), 2)
-
-        lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2) if custo_total > 0 else 0
-        #Lucro vai ser negativo se o preço de venda é menor que custo total
-        #Lucro vai ser positivo se o preço de venda é maior que custo total
-
-        if lucro_unidade < 0:
-            flash('Cuidado! Este produto está dando prejuizo!', 'erro')
-
-        # Atualiza os valores calculados no produto.
-        cursor.execute("""
-            UPDATE produtos
-            SET custo_total = ?,
-                sugestao = ?,
-                lucro_unidade = ?
-            WHERE id_produto = ? AND id_usuario = ?
-        """, (custo_total, sugestao, lucro_unidade,
-              id_produto, id_usuario))
-
-        # Salva as alterações no banco.
-        con.commit()
-
-        produtos = (produto[0], margem, preco,
-                    sugestao, lucro_unidade, custo_total)
-
-        # Mostra os dados atualizados na página.
-        return render_template(
-            'adicionar_insumo_produto.html',
-            produtos=produtos
-        )
-
-    # Desfaz alterações se ocorrer algum erro.
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for('adicionar_insumo_produto'))
-
-    # Fecha o acesso ao banco.
-    finally:
-        cursor.close()
+        cursor.execute('SELECT nome,margem_lucro,preco,sugestao,lucro_unidade,custo_total FROM produtos WHERE id_produto = ? AND id_usuario = ?', (product_id,session['id_usuario']))
+        row=cursor.fetchone()
+        if not row:abort(404)
+        return render_template('adicionar_insumo_produto.html',produtos=row)
+    finally:cursor.close()
 
 
 
@@ -1918,132 +1343,9 @@ def adicionando_insumo_produto():
 
 @app.route('/inserir_insumos_produto/<int:id>', methods=['POST'])
 def inserir_insumos_produto(id):
-
-    if 'id_usuario' not in session:
-        flash("Você precisa estar logado!")
-        return redirect(url_for('login_usu'))
-
-    if 'id_produto' not in session:
-        flash("Produto não selecionado!")
-        return redirect(url_for('pagina_produtos'))
-
-    # Pega os identificadores e abre o banco.
-    id_usuario = session['id_usuario']
-    id_produto = session['id_produto']
-
-    cursor = con.cursor()
-
-    try:
-        cursor.execute('SELECT 1 FROM produtos WHERE id_produto = ? AND id_usuario = ?', (session['id_produto'], session['id_usuario']))
-        if not cursor.fetchone():
-            return render_template('erro.html', mensagem='Registro não encontrado.'), 404
-
-        # Verifica se o insumo já está no produto.
-        cursor.execute("""
-            SELECT 1
-            FROM insumos_utilizado
-            WHERE id_produto = ? AND id_insumos = ?
-        """, (id_produto, id))
-
-        insumo_utilizado = cursor.fetchone()
-
-        if insumo_utilizado:
-            flash("Erro: Insumo já inserido!")
-            return redirect(url_for('adicionando_insumo_produto'))
-
-        # Busca o estoque e a unidade cadastrados.
-        cursor.execute("""
-            SELECT estoque, unidade
-            FROM insumos
-            WHERE id_insumos = ? AND id_usuario = ?
-        """, (id, id_usuario))
-
-        insumo = cursor.fetchone()
-
-        if not insumo:
-            flash("Insumo não encontrado!")
-            return redirect(url_for('pesquisa_insumos'))
-
-        # Separa o estoque e a unidade.
-        estoque = float(insumo[0])
-        unidade_estoque = int(insumo[1])
-
-        # Pega a quantidade e unidade informadas.
-        quantidade_digitada = numero(request.form['quantidade'])
-        unidade_receita = int(request.form['unidade_uso'])
-
-        if quantidade_digitada <= 0:
-            flash("A quantidade deve ser maior que zero!")
-            return redirect(url_for('pesquisa_insumos'))
-
-        # Confere se as unidades podem ser usadas juntas.
-        if unidade_estoque in (1, 2) and unidade_receita not in (1, 2):
-            flash("Use kg ou g para este insumo!")
-            return redirect(url_for('pesquisa_insumos'))
-
-        if unidade_estoque in (3, 4) and unidade_receita not in (3, 4):
-            flash("Use litros ou ml para este insumo!")
-            return redirect(url_for('pesquisa_insumos'))
-
-        if unidade_estoque == 5 and unidade_receita != 5:
-            flash("Use unidade para este insumo!")
-            return redirect(url_for('pesquisa_insumos'))
-
-        # Converte kg para g e litros para ml.
-        if unidade_receita == 1 or unidade_receita == 3:
-            quantidade_base = quantidade_digitada * 1000
-            unidade_base = unidade_receita + 1
-        else:
-            quantidade_base = quantidade_digitada
-            unidade_base = unidade_receita
-
-        # Confere se a quantidade convertida é inteira.
-        if not quantidade_base.is_integer():
-            flash("A quantidade convertida precisa ser um número inteiro!")
-            return redirect(url_for('pesquisa_insumos'))
-
-        quantidade = int(quantidade_base)
-
-        # Ajusta a quantidade para a unidade do estoque.
-        if unidade_estoque == 1 or unidade_estoque == 3:
-            quantidade_estoque = quantidade / 1000
-        else:
-            quantidade_estoque = quantidade
-
-        # Confere se há estoque suficiente.
-        if quantidade_estoque > estoque:
-            flash("Quantidade insuficiente no estoque!")
-            return redirect(url_for('pesquisa_insumos'))
-
-        # Adiciona o insumo à receita do produto.
-        cursor.execute("""
-            INSERT INTO insumos_utilizado
-            (quantidade, unidade, id_insumos, id_produto)
-            VALUES (?, ?, ?, ?)
-        """, (quantidade, unidade_base, id, id_produto))
-
-        # Desconta do estoque a quantidade usada.
-        cursor.execute("""
-            UPDATE insumos
-            SET estoque = estoque - ?
-            WHERE id_insumos = ? AND id_usuario = ?
-        """, (quantidade_estoque, id, id_usuario))
-
-        # Confirma as alterações no banco.
-        con.commit()
-
-        flash("Insumo inserido com sucesso!")
-        return redirect(url_for('adicionando_insumo_produto'))
-
-    # Desfaz alterações se ocorrer um erro.
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for('pesquisa_insumos'))
-
-    # Fecha o acesso ao banco.
-    finally:
-        cursor.close()
+    product_id=request.form.get('id_produto',type=int)
+    if not product_id:abort(400)
+    return recipe_change(product_id,id,'insert')
 
 
 
@@ -2107,24 +1409,9 @@ def lista_insumos_produto(id_produto):
         # Calcula o custo usado de cada insumo.
         for insumo in insumos:
 
-            custo = float(insumo[3])
-            quantidade = float(insumo[5])
-
-            unidade_cadastro = insumo[6]
-            unidade_utilizada = insumo[7]
-
-            # Ajusta o custo quando as unidades são diferentes.
-            if unidade_cadastro == 1 and unidade_utilizada == 2:
-                custo = custo * quantidade / 1000
-
-            elif unidade_cadastro == 3 and unidade_utilizada == 4:
-                custo = custo * quantidade / 1000
-
-            elif unidade_cadastro == unidade_utilizada:
-                custo = custo * quantidade
-
-            insumo = list(insumo)
-            insumo[3] = round(custo, 2)
+            custo=custo_insumo(insumo[3],insumo[5],insumo[6],insumo[7])
+            insumo=list(insumo)
+            insumo[3]=dinheiro(custo)
 
             lista_insumos.append(insumo)
 
@@ -2142,7 +1429,10 @@ def lista_insumos_produto(id_produto):
         )
 
     # Desfaz alterações e mostra erro se algo falhar.
+    except HTTPException:
+        raise
     except Exception as e:
+        security.log_error('operation_failed',e)
         con.rollback()
         flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
         return redirect(url_for('home'))
@@ -2151,405 +1441,76 @@ def lista_insumos_produto(id_produto):
     finally:
         cursor.close()
 @app.route('/editar_insumos_produto/<int:id_produto>/<int:id_insumos>', methods=['GET', 'POST'])
-def editar_insumos_produto(id_produto, id_insumos):
-
-    if 'id_usuario' not in session:
-        flash("Você precisa estar logado!")
-        return redirect(url_for('login_usu'))
-
-    id_usuario = session['id_usuario']
-    cursor = con.cursor()
-
+def editar_insumos_produto(id_produto,id_insumos):
+    if request.method=='POST':return recipe_change(id_produto,id_insumos,'update')
+    cursor=con.cursor()
     try:
-
-        # BUSCA O PRODUTO
-        cursor.execute("""
-            SELECT id_produto, nome
-            FROM produtos
-            WHERE id_produto = ? AND id_usuario = ?
-        """, (id_produto, id_usuario))
-
-        produto = cursor.fetchone()
-
-        if not produto:
-            flash("Produto não encontrado!")
-            return redirect(url_for('home'))
-
-        # BUSCA O INSUMO DO PRODUTO
-        cursor.execute("""
-            SELECT iu.id_insumos, i.nome, iu.quantidade,
-                   iu.unidade, i.unidade, i.estoque
-            FROM insumos_utilizado iu
-            INNER JOIN insumos i ON i.id_insumos = iu.id_insumos
-            WHERE iu.id_produto = ?
-            AND iu.id_insumos = ?
-            AND i.id_usuario = ?
-        """, (id_produto, id_insumos, id_usuario))
-
-        insumo = cursor.fetchone()
-
-        if not insumo:
-            flash("Insumo não encontrado!")
-            return redirect(url_for(
-                'lista_insumos_produto',
-                id_produto=id_produto
-            ))
-
-        if request.method == 'POST':
-
-            quantidade = numero(request.form['quantidade'])
-            unidade = int(request.form['unidade'])
-
-            if quantidade <= 0:
-                flash("A quantidade deve ser maior que zero!")
-                return redirect(url_for(
-                    'editar_insumos_produto',
-                    id_produto=id_produto,
-                    id_insumos=id_insumos
-                ))
-
-            quantidade_antiga = float(insumo[2])
-            unidade_antiga = int(insumo[3])
-
-            unidade_estoque = int(insumo[4])
-            estoque_atual = float(insumo[5])
-
-            # QUANTIDADE ANTIGA
-            if unidade_antiga in (1, 3):
-                quantidade_antiga_base = quantidade_antiga * 1000
-            else:
-                quantidade_antiga_base = quantidade_antiga
-
-            # NOVA QUANTIDADE
-            if unidade in (1, 3):
-                quantidade_nova_base = quantidade * 1000
-                unidade_base = unidade + 1
-            else:
-                quantidade_nova_base = quantidade
-                unidade_base = unidade
-
-            # TIPO DO INSUMO
-            if unidade_estoque in (1, 2):
-                tipo_estoque = 'peso'
-
-            elif unidade_estoque in (3, 4):
-                tipo_estoque = 'volume'
-
-            else:
-                tipo_estoque = 'unidade'
-
-            # TIPO ESCOLHIDO
-            if unidade_base in (1, 2):
-                tipo_receita = 'peso'
-
-            elif unidade_base in (3, 4):
-                tipo_receita = 'volume'
-
-            else:
-                tipo_receita = 'unidade'
-
-            if tipo_estoque != tipo_receita:
-                flash("A unidade escolhida não é compatível com o insumo!")
-                return redirect(url_for(
-                    'editar_insumos_produto',
-                    id_produto=id_produto,
-                    id_insumos=id_insumos
-                ))
-
-            # CONVERTE PARA UNIDADE DO ESTOQUE
-            if unidade_estoque in (1, 3):
-                quantidade_antiga_estoque = quantidade_antiga_base / 1000
-                quantidade_nova_estoque = quantidade_nova_base / 1000
-            else:
-                quantidade_antiga_estoque = quantidade_antiga_base
-                quantidade_nova_estoque = quantidade_nova_base
-
-            # ATUALIZA ESTOQUE
-            estoque_final = (
-                estoque_atual
-                + quantidade_antiga_estoque
-                - quantidade_nova_estoque
-            )
-
-            if estoque_final < 0:
-                flash("Estoque insuficiente para essa quantidade!")
-                return redirect(url_for(
-                    'editar_insumos_produto',
-                    id_produto=id_produto,
-                    id_insumos=id_insumos
-                ))
-
-            cursor.execute("""
-                UPDATE insumos
-                SET estoque = ?
-                WHERE id_insumos = ? AND id_usuario = ?
-            """, (estoque_final, id_insumos, id_usuario))
-
-            # ATUALIZA QUANTIDADE DO INSUMO
-            cursor.execute("""
-                UPDATE insumos_utilizado
-                SET quantidade = ?, unidade = ?
-                WHERE id_produto = ? AND id_insumos = ?
-            """, (
-                int(quantidade_nova_base),
-                unidade_base,
-                id_produto,
-                id_insumos
-            ))
-
-            # ==========================================
-            # RECALCULA O PRODUTO
-            # ==========================================
-
-            cursor.execute("""
-                SELECT i.custo_unitario,
-                       iu.quantidade,
-                       i.unidade,
-                       iu.unidade
-                FROM insumos_utilizado iu
-                INNER JOIN insumos i
-                ON i.id_insumos = iu.id_insumos
-                WHERE iu.id_produto = ?
-                AND i.id_usuario = ?
-            """, (id_produto, id_usuario))
-
-            insumos = cursor.fetchall()
-
-            total_insumos = 0
-
-            for item in insumos:
-
-                custo = float(item[0])
-                quantidade_usada = float(item[1])
-
-                unidade_insumo = item[2]
-                unidade_usada = item[3]
-
-                # KG -> GRAMAS
-                if unidade_insumo == 1 and unidade_usada == 2:
-                    total_insumos += custo * quantidade_usada / 1000
-
-                # LITROS -> ML
-                elif unidade_insumo == 3 and unidade_usada == 4:
-                    total_insumos += custo * quantidade_usada / 1000
-
-                # MESMA UNIDADE
-                elif unidade_insumo == unidade_usada:
-                    total_insumos += custo * quantidade_usada
-
-            # BUSCA MÃO DE OBRA
-            cursor.execute("""
-                SELECT mao_obra
-                FROM usuario
-                WHERE id_usuario = ?
-            """, (id_usuario,))
-
-            usuario = cursor.fetchone()
-
-            mao_obra = float(usuario[0] or 0)
-
-            # BUSCA MARGEM E PREÇO DO PRODUTO
-            cursor.execute("""
-                SELECT margem_lucro, preco
-                FROM produtos
-                WHERE id_produto = ?
-                AND id_usuario = ?
-            """, (id_produto, id_usuario))
-
-            dados_produto = cursor.fetchone()
-
-            margem = float(dados_produto[0])
-            preco = float(dados_produto[1])
-
-            # NOVO CUSTO TOTAL
-            custo_total = round(total_insumos + mao_obra, 2)
-
-            # NOVA SUGESTÃO
-            sugestao = round(
-                custo_total + (custo_total * margem / 100),
-                2
-            )
-
-            # NOVO LUCRO
-            if custo_total > 0:
-                lucro_unidade = round(
-                    ((preco - custo_total) / custo_total) * 100,
-                    2
-                )
-            else:
-                lucro_unidade = 0
-
-            # ATUALIZA O PRODUTO
-            cursor.execute("""
-                UPDATE produtos
-                SET custo_total = ?,
-                    sugestao = ?,
-                    lucro_unidade = ?
-                WHERE id_produto = ?
-                AND id_usuario = ?
-            """, (
-                custo_total,
-                sugestao,
-                lucro_unidade,
-                id_produto,
-                id_usuario
-            ))
-
-            con.commit()
-
-            flash("Insumo editado e valores recalculados com sucesso!")
-
-            return redirect(url_for(
-                'lista_insumos_produto',
-                id_produto=id_produto
-            ))
-
-        return render_template(
-            'editar_insumos_produto.html',
-            produto=produto,
-            insumo=insumo
-        )
-
-    except Exception as e:
-        con.rollback()
-
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-
-        return redirect(url_for(
-            'lista_insumos_produto',
-            id_produto=id_produto
-        ))
-
-    finally:
-        cursor.close()
+        product=business.product(cursor,session['id_usuario'],id_produto)
+        cursor.execute('''SELECT iu.id_insumos,i.nome,iu.quantidade,iu.unidade,i.unidade,i.estoque,iu.version
+            FROM insumos_utilizado iu JOIN insumos i ON i.id_insumos=iu.id_insumos
+            WHERE iu.id_produto = ? AND iu.id_insumos = ? AND iu.id_usuario = ? AND i.id_usuario = ?''', (id_produto,id_insumos,session['id_usuario'],session['id_usuario']))
+        row=cursor.fetchone()
+        if not row:abort(404)
+        return render_template('editar_insumos_produto.html',produto=product,insumo=row)
+    except business.NotFound:abort(404)
+    finally:cursor.close()
 @app.route('/deletar_insumos_produto/<int:id>/<int:id_produto>', methods=['POST'])
-def deletar_insumos_produto(id, id_produto):
+def deletar_insumos_produto(id,id_produto):
+    return recipe_change(id_produto,id,'delete')
 
-    if 'id_usuario' not in session:
-        flash("Você precisa estar logado!")
-        return redirect(url_for('login_usu'))
 
-    id_usuario = session['id_usuario']
-    cursor = con.cursor()
 
+
+def recipe_change(product_id,ingredient_id,mode):
+    cursor=con.cursor()
     try:
-        # Busca o insumo que será excluído.
-        cursor.execute("""
-            SELECT i.estoque, i.unidade, iu.quantidade
-            FROM insumos_utilizado iu
-            INNER JOIN insumos i ON i.id_insumos = iu.id_insumos
-            INNER JOIN produtos p ON p.id_produto = iu.id_produto
-            WHERE iu.id_insumos = ?
-            AND iu.id_produto = ? AND i.id_usuario = ? AND p.id_usuario = ?
-        """, (id, id_produto, id_usuario, id_usuario))
+        business.change_recipe(cursor,session['id_usuario'],product_id,ingredient_id,mode,
+            request.form.get('quantidade'),request.form.get('unidade_uso',request.form.get('unidade')),request.form.get('_version'))
+        con.commit();session['id_produto']=product_id;flash('Receita e estoque atualizados.')
+        return redirect(url_for('lista_insumos_produto',id_produto=product_id))
+    except business.NotFound:con.rollback();abort(404)
+    except business.StaleRecord:con.rollback();abort(409)
+    except ValueError as exc:
+        con.rollback();flash(str(exc),'erro');return redirect(url_for('lista_insumos_produto',id_produto=product_id))
+    finally:cursor.close()
 
-        dados = cursor.fetchone()
+def delete_owned(record_id,kind):
+    cursor=con.cursor()
+    try:
+        if kind=='product':business.delete_product(cursor,session['id_usuario'],record_id)
+        else:business.delete_ingredient(cursor,session['id_usuario'],record_id)
+        con.commit();flash('Registro excluído.')
+    except business.NotFound:con.rollback();abort(404)
+    except ValueError as exc:con.rollback();flash(str(exc),'erro')
+    finally:cursor.close()
+    return redirect(url_for('lista_produtos' if kind=='product' else 'lista_insumos'))
 
-        if not dados:
-            flash("Insumo não encontrado!")
-            return redirect(url_for('lista_insumos_produto', id_produto=id_produto))
-
-        estoque = float(dados[0])
-        unidade = int(dados[1])
-        quantidade = float(dados[2])
-
-        # Devolve a quantidade ao estoque.
-        if unidade == 1 or unidade == 3:
-            quantidade = quantidade / 1000
-
-        novo_estoque = estoque + quantidade
-
-        cursor.execute("""
-            UPDATE insumos
-            SET estoque = ?
-            WHERE id_insumos = ? AND id_usuario = ?
-        """, (novo_estoque, id, id_usuario))
-
-        # Exclui o vínculo do insumo com o produto.
-        cursor.execute("""
-            DELETE FROM insumos_utilizado
-            WHERE id_insumos = ? AND id_produto = ?
-        """, (id, id_produto))
-
-        # Busca os insumos restantes.
-        cursor.execute("""
-            SELECT i.custo_unitario, iu.quantidade,
-                   i.unidade, iu.unidade
-            FROM insumos_utilizado iu
-            INNER JOIN insumos i ON i.id_insumos = iu.id_insumos
-            WHERE iu.id_produto = ?
-            AND i.id_usuario = ?
-        """, (id_produto, id_usuario))
-
-        insumos = cursor.fetchall()
-
-        total_insumos = 0
-
-        for insumo in insumos:
-            custo = float(insumo[0])
-            quantidade = float(insumo[1])
-            unidade_insumo = insumo[2]
-            unidade_usada = insumo[3]
-
-            if unidade_insumo == 1 and unidade_usada == 2:
-                total_insumos += custo * quantidade / 1000
-
-            elif unidade_insumo == 3 and unidade_usada == 4:
-                total_insumos += custo * quantidade / 1000
-
-            elif unidade_insumo == unidade_usada:
-                total_insumos += custo * quantidade
-
-            else:
-                raise ValueError("Unidade incompatível!")
-
-        # Busca mão de obra, margem e preço.
-        cursor.execute("""
-            SELECT u.mao_obra, p.margem_lucro, p.preco
-            FROM produtos p
-            INNER JOIN usuario u ON u.id_usuario = p.id_usuario
-            WHERE p.id_produto = ? AND p.id_usuario = ?
-        """, (id_produto, id_usuario))
-
-        produto = cursor.fetchone()
-
-        mao_obra = float(produto[0] or 0)
-        margem = float(produto[1])
-        preco = float(produto[2])
-
-        # Recalcula os três valores.
-        custo_total = round(total_insumos + mao_obra, 2)
-
-        sugestao = round(custo_total * (1 + margem / 100), 2)
-
-        if custo_total > 0:
-            lucro_unidade = round(((preco - custo_total) / custo_total) * 100, 2) if custo_total > 0 else 0
-        else:
-            lucro_unidade = 0
-
-        # Atualiza o produto.
-        cursor.execute("""
-            UPDATE produtos
-            SET custo_total = ?,
-                sugestao = ?,
-                lucro_unidade = ?
-            WHERE id_produto = ? AND id_usuario = ?
-        """, (custo_total, sugestao, lucro_unidade,
-              id_produto, id_usuario))
-
-        con.commit()
-
-        flash("Insumo excluído e valores atualizados!")
-        return redirect(url_for('lista_insumos_produto', id_produto=id_produto))
-
-    except Exception as e:
-        con.rollback()
-        flash('Não foi possível concluir a operação. Confira os dados e tente novamente.', 'erro')
-        return redirect(url_for('lista_insumos_produto', id_produto=id_produto))
-
-    finally:
-        cursor.close()
-
+@app.route('/minha_conta/exportar')
+def export_account():
+    from flask import jsonify
+    from base64 import b64encode
+    cursor=con.cursor();user=session['id_usuario']
+    try:
+        # Explicit allowlist; password hashes, sessions and recovery tokens are never exported.
+        selections={
+            'conta':'SELECT id_usuario,nome,email,mao_obra FROM usuario WHERE id_usuario = ?',
+            'insumos':'SELECT id_insumos,nome,unidade,custo_unitario,estoque FROM insumos WHERE id_usuario = ?',
+            'produtos':'SELECT id_produto,nome,margem_lucro,custo_total,sugestao,preco,lucro_unidade FROM produtos WHERE id_usuario = ?',
+            'receitas':'SELECT id_produto,id_insumos,quantidade,unidade FROM insumos_utilizado WHERE id_usuario = ?',
+            'historico':'SELECT id_insumos,nome_insumo,custo_anterior,custo_novo,data_alteracao FROM historico_custo_insumos WHERE id_usuario = ?'}
+        data={'versao':1,'colunas':{'conta':['id','nome','email','mao_obra'],
+            'insumos':['id','nome','unidade','custo_unitario','estoque'],
+            'produtos':['id','nome','acrescimo_percentual','custo_total','sugestao','preco','lucro_sobre_custo_percentual'],
+            'receitas':['id_produto','id_insumos','quantidade','unidade'],
+            'historico':['id_insumos','nome_insumo','custo_anterior','custo_novo','data_alteracao']}}
+        for key,sql in selections.items():
+            cursor.execute(sql,(user,));data[key]=[list(row) for row in cursor.fetchall()]
+        cursor.execute('SELECT caminho,dados FROM arquivos WHERE id_usuario = ?', (user,))
+        data['imagens']=[{'caminho':name,'jpeg_base64':b64encode(bytes(raw)).decode('ascii')} for name,raw in cursor.fetchall()]
+        response=jsonify(data)
+        response.headers['Content-Disposition']='attachment; filename="precocerto-meus-dados.json"'
+        return response
+    finally:cursor.close()
 
 if __name__ == '__main__':
     app.run(debug=os.environ.get('FLASK_DEBUG') == '1', threaded=False)

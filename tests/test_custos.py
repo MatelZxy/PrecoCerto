@@ -1,4 +1,5 @@
 import unittest
+from decimal import Decimal
 from unittest.mock import MagicMock, patch
 from datetime import datetime
 from custos import custo_insumo, recalcular_produtos
@@ -14,7 +15,7 @@ class CustosTests(unittest.TestCase):
         cursor.fetchone.return_value=(20,)
         cursor.fetchall.side_effect=[[(1,40,40)],[(1,12,500,1,2)]]
         recalcular_produtos(cursor,7)
-        self.assertEqual(cursor.execute.call_args.args[1],(26,36.4,53.85,1,7))
+        self.assertEqual(cursor.execute.call_args.args[1],(26,Decimal('36.40'),Decimal('53.85'),1,7))
     def test_numeros_e_data(self):
         self.assertEqual(numero_br('1234.50'),'1.234,50')
         self.assertEqual(quantidade_br('1.500'),'1,5')

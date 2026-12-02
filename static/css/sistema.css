@@ -64,3 +64,7 @@ th.actions-cell,td.actions-cell{text-align:left}
   .tabela-insumos td.nome{min-width:170px}
   .tabela-insumos td.unidade{min-width:100px}
 }
+
+/* Acesso: mesmo shell Aqua, largura de leitura e controles existentes. */
+.access-panel{max-width:600px;margin:40px auto;padding:28px}.access-panel h1{font-size:30px}.access-panel>.editor-form{padding:24px 0 0}
+@media(max-width:767px){.access-panel{margin:20px 16px;padding:20px}.access-panel h1{font-size:26px}}

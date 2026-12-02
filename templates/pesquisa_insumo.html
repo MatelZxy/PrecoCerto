@@ -52,7 +52,7 @@
                                 <span class="rotulo rotulo-topo">Quantidade e unidade</span>
 
                                 <form id="form-insumo-{{ insumo[0] }}" class="form-insumo" action="{{ url_for('inserir_insumos_produto', id=insumo[0]) }}" method="POST">
-<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="id_produto" value="{{ session.get('id_produto','') }}"><input type="hidden" name="_operation" value="{{ operation_token() }}">
                                     <div class="field"><label for="quantidade-{{ insumo[0] }}">Quantidade</label><input id="quantidade-{{ insumo[0] }}" class="campo-quantidade" type="number" name="quantidade" min="0.001" step="any" required></div>
 
                                     <div class="field"><label for="unidade-{{ insumo[0] }}">Unidade de uso</label><select id="unidade-{{ insumo[0] }}" class="campo-unidade" name="unidade_uso">

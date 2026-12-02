@@ -69,8 +69,7 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(response.status_code,404)
         self.assertIn(b'sistema.css',response.data)
         self.assertIn('Não encontramos esta página'.encode('utf-8'),response.data)
-        with client.session_transaction() as session:session.update(id_usuario=1,_csrf='teste')
-        response=client.post('/cadastrar_insumo',data={})
+        response=client.post('/cadastrar',data={})
         self.assertEqual(response.status_code,400)
         self.assertIn(b'sistema.css',response.data)
 

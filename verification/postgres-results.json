@@ -1,0 +1,9 @@
+{
+  "checks": 22,
+  "status": "passed",
+  "engine": "PGlite",
+  "limits": [
+    "single connection; no simultaneous pooler requests",
+    "datadir restore is PGlite-specific, not a Supabase backup restore"
+  ]
+}

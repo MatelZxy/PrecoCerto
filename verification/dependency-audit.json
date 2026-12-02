@@ -1,0 +1,114 @@
+{
+  "source": "PyPI release JSON",
+  "date": "2026-12-02",
+  "packages": [
+    {
+      "name": "asn1crypto",
+      "version": "1.5.1",
+      "license": "MIT",
+      "vulnerabilities": []
+    },
+    {
+      "name": "bcrypt",
+      "version": "5.0.0",
+      "license": "Apache-2.0",
+      "vulnerabilities": []
+    },
+    {
+      "name": "blinker",
+      "version": "1.9.0",
+      "license": null,
+      "vulnerabilities": []
+    },
+    {
+      "name": "click",
+      "version": "8.5.1",
+      "license": "BSD-3-Clause",
+      "vulnerabilities": []
+    },
+    {
+      "name": "fdb",
+      "version": "2.0.4",
+      "license": "=======\n        LICENSE\n        =======\n        \n        The following contributors hold Copyright (c) over their respective portions\n        of code and documentation:\n        \n        The main portion of initial code (~95%); Current maintainer:\n        \n            Pavel Cisar <pcisar@users.sourceforge.net>\n        \n        Contributors:\n        \n        [Initial trace API & nbackup support; Python 3 support]\n            Philippe Makowski <pmakowski@espelida.com>\n        \n        Some code in inital version is Python code from KInterbasDB 3.3.0.\n        As it's very hard to find out who exactly was the original author of used code,\n        here is the full list of KInterbasDB contributors:\n        \n        [Author of original version; maintained through version 2.0:]\n        \n            1998-2001 [alex] Alexander Kuznetsov <alexan@users.sourceforge.net>\n        \n        [Author of ~90% of current code, most of current documentation; maintained through version 3.3:]\n        \n            2002-2007 [dsr] David S. Rushby <woodsplitter@rocketmail.com>\n        \n        [Finishing touch to v3.3; New Documentation; Current maintainer:]\n        \n            2008-2011 [paci] Pavel Cisar <pcisar@users.sourceforge.net>\n        \n        [Significant Contributors:]\n        \n            2001-2002 [maz] Marek Isalski <kinterbasdb@maz.nu>\n        \n                Marek made important first steps in removing the limitations of version 2.0\n                in preparation for version 3.0.\n        \n            2001 [eac] Evgeny A. Cherkashin <eugeneai@icc.ru>\n        \n                Evgeny wrote the first version of the distutils build script,\n                which was included in a 2.x point release.\n        \n            2001-2002 [janez] Janez Jere <janez.jere@void.si>\n        \n                Janez contributed several bugfixes, including fixes for the date and time\n                parameter conversion code in preparation for version 3.0.\n        \n        Permission to use, copy, modify, and distribute this software and its documentation\n        for any purpose and without fee or royalty is hereby granted, provided that the above\n        copyright notice appears in all copies and that both the copyright notice and\n        this permission notice appear in supporting documentation or portions thereof,\n        including modifications, that you make.\n        \n        The authors disclaim all warranties with regard to this software, including all\n        implied warranties of merchantability and fitness. In no event shall any author\n        be liable for any special, indirect or consequential damages or any damages whatsoever\n        resulting from loss of use, data or profits, whether in an action of contract,\n        negligence or other tortious action, arising out of or in connection with the use\n        or performance of this software.",
+      "vulnerabilities": []
+    },
+    {
+      "name": "Flask",
+      "version": "3.1.3",
+      "license": "BSD-3-Clause",
+      "vulnerabilities": []
+    },
+    {
+      "name": "Flask-Bcrypt",
+      "version": "1.0.1",
+      "license": "BSD",
+      "vulnerabilities": []
+    },
+    {
+      "name": "fonttools",
+      "version": "4.69.1",
+      "license": "MIT",
+      "vulnerabilities": []
+    },
+    {
+      "name": "fpdf2",
+      "version": "2.9.0",
+      "license": "LGPL-3.0-only",
+      "vulnerabilities": []
+    },
+    {
+      "name": "itsdangerous",
+      "version": "2.2.0",
+      "license": null,
+      "vulnerabilities": []
+    },
+    {
+      "name": "Jinja2",
+      "version": "3.1.6",
+      "license": null,
+      "vulnerabilities": []
+    },
+    {
+      "name": "MarkupSafe",
+      "version": "3.0.4",
+      "license": "BSD-3-Clause",
+      "vulnerabilities": []
+    },
+    {
+      "name": "pg8000",
+      "version": "1.31.7",
+      "license": "BSD 3-Clause License",
+      "vulnerabilities": []
+    },
+    {
+      "name": "pillow",
+      "version": "13.0.0",
+      "license": "MIT-CMU",
+      "vulnerabilities": []
+    },
+    {
+      "name": "python-dateutil",
+      "version": "4.0.0",
+      "license": "BSD-3-Clause",
+      "vulnerabilities": []
+    },
+    {
+      "name": "scramp",
+      "version": "1.5.0",
+      "license": "MIT-0",
+      "vulnerabilities": []
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.6",
+      "license": "Apache-2.0",
+      "vulnerabilities": []
+    },
+    {
+      "name": "Werkzeug",
+      "version": "3.1.9",
+      "license": "BSD-3-Clause",
+      "vulnerabilities": []
+    }
+  ]
+}

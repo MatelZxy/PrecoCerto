@@ -61,3 +61,7 @@ As 18 telas usam `templates/base.html` e macros em `templates/_ui.html`. A fonte
 Os estilos antigos foram preservados como referência, mas nenhuma página os carrega. Não há dependências adicionais de frontend, fonte externa, analytics, esquema de banco novo ou migração de dados. As cores dos PDFs usam `PDF_TEMA` no backend, correspondendo aos papéis dos tokens CSS.
 
 Detalhes e limites em [REPAGINACAO.md](REPAGINACAO.md).
+
+## Preparação de segurança — 2026-12-02
+
+A nova versão exige migração PostgreSQL e credencial restrita antes de publicar. Leia [OPERACAO.md](OPERACAO.md), [SEGURANCA.md](SEGURANCA.md) e [LICENCAS.md](LICENCAS.md). O histórico de validações anteriores não representa validação desta nova versão em produção.

@@ -11,3 +11,8 @@ public/
 static/uploads/*
 !static/uploads/.gitkeep
 relatorio_*.pdf
+
+node_modules/
+verification/local/
+*.dump
+*.sqlite

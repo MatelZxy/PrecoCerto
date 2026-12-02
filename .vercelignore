@@ -8,3 +8,10 @@ tests/**
 .env.*
 relatorio_*.pdf
 PrecoCerto - Banco.txt
+
+scripts/**
+verification/**
+licenses/**
+*.dump
+*.sqlite
+OPERACAO.md

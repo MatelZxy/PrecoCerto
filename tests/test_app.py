@@ -4,6 +4,8 @@ from pathlib import Path
 from datetime import datetime
 from html.parser import HTMLParser
 from io import BytesIO
+from decimal import Decimal
+import time
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -65,16 +67,39 @@ class AppTests(unittest.TestCase):
     def setUp(self):
         main.app.config.update(TESTING=True, SECRET_KEY='apenas-testes')
         self.client = main.app.test_client()
+        # Unit tests mock storage, not authentication hooks. End-to-end persistence
+        # and authorization without this storage mock live in test_commercial.py.
+        class AuthStorage:
+            dialect='sqlite'
+            def cursor(self):return self
+            def execute(self,sql,args=()):self.sql=sql
+            def fetchone(self):
+                if 'issued_at' in self.sql:return (1,int(time.time()),int(time.time())+28800,int(time.time()))
+                if 'id_usuario, nome' in self.sql:return (1,'Pessoa de teste')
+                if 'fingerprint' in self.sql:return None
+                return (1,)
+            def commit(self):pass
+            def rollback(self):pass
+            def close(self):pass
+        self.auth_patch=patch.object(main.security,'db',return_value=AuthStorage())
+        self.auth_patch.start();self.addCleanup(self.auth_patch.stop)
     def entrar(self):
         with self.client.session_transaction() as session:
-            session.update(id_usuario=1, usuario_nome='Pessoa de teste', id_produto=1, _csrf='teste')
+            session.update(id_usuario=1, usuario_nome='Pessoa de teste', id_produto=1, _csrf='teste',sid='x'*43)
+        # Every unit form uses a genuinely signed submission token.
+        self.operation=main.security.signer.dumps({'user':1,'nonce':'synthetic-unit'})
+        original_post=self.client.post
+        def post(*args,**kwargs):
+            if isinstance(kwargs.get('data'),dict):kwargs['data'].setdefault('_operation',self.operation)
+            return original_post(*args,**kwargs)
+        self.client.post=post
     def test_paginas_publicas_sem_banco(self):
         with patch('main.fdb.connect', side_effect=AssertionError('Banco não deveria abrir')):
             for path in ('/', '/login_usu', '/cadastro_usu'):
                 self.assertEqual(self.client.get(path).status_code, 200)
     def test_paginas_privadas_exigem_login(self):
         for rule in main.app.url_map.iter_rules():
-            if rule.endpoint in ('static', 'index', 'login_usu', 'cadastro_usu', 'cadastrar'):
+            if rule.endpoint in main.security.PUBLIC:
                 continue
             path = str(rule).replace('<int:id>', '1').replace('<int:id_produto>', '1').replace('<int:id_insumos>', '1')
             response = self.client.get(path) if 'GET' in rule.methods else self.client.post(path)
@@ -99,7 +124,7 @@ class AppTests(unittest.TestCase):
         self.assertTrue(db.cur.closed)
     def test_receita_sem_custos_nao_divide_por_zero(self):
         self.entrar()
-        db = Connection([(0,), ('Bolo de teste', 0, 10), []])
+        db = Connection([('Bolo de teste', 0, 10, 0, 0, 0)])
         with patch('main.con', db):
             self.assertEqual(self.client.get('/adicionando_insumo_produto').status_code, 200)
     def test_csrf_ausente(self):
@@ -114,11 +139,11 @@ class AppTests(unittest.TestCase):
     def test_senha_e_numero_brasileiro(self):
         self.assertFalse(main.senha_forte('12345678!'))
         self.assertFalse(main.senha_forte('Abcdefgh'))
-        self.assertTrue(main.senha_forte('Abcdefg1!'))
-        self.assertEqual(main.numero('R$ 1.234,56'), 1234.56)
+        self.assertTrue(main.senha_forte('uma frase longa e segura'))
+        self.assertEqual(main.numero('R$ 1.234,56'), Decimal('1234.56'))
     def test_perfil_de_outro_usuario(self):
         self.entrar()
-        self.assertEqual(self.client.get('/editar_perfil/2').status_code, 403)
+        self.assertEqual(self.client.get('/editar_perfil/2').status_code, 404)
     def test_exclusao_de_outro_usuario(self):
         self.entrar()
         for path in ('/deletar_insumo_home/2', '/deletar_insumo/2'):

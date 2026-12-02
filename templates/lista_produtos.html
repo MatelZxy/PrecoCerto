@@ -45,7 +45,7 @@
                                     <div class="acoes">
                                         <a class="botao-editar" href="{{ url_for('editar_produto', id_produto=produto[0]) }}">Editar</a>
                                         <form action="{{ url_for('deletar_produto', id=produto[0]) }}" method="POST">
-<input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+<input type="hidden" name="_csrf" value="{{ csrf_token() }}"><input type="hidden" name="_operation" value="{{ operation_token() }}">
                                             <button class="botao-deletar" type="submit">Excluir</button>
                                         </form>
                                         <a class="botao_ver_insumos" href="{{ url_for('lista_insumos_produto', id_produto=produto[0]) }}">Visualizar</a>

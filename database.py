@@ -21,8 +21,11 @@ class Cursor:
 
     def execute(self, sql, args=()):
         if not self.connection.configured:
-            self.raw.execute('SET LOCAL search_path TO precocerto, public')
+            self.raw.execute('SET LOCAL search_path TO precocerto, pg_catalog')
             self.raw.execute("SET LOCAL statement_timeout TO '15s'")
+            self.raw.execute("SET LOCAL lock_timeout TO '5s'")
+            for name, value in self.connection.context.items():
+                self.raw.execute('SELECT set_config(%s, %s, true)', ('app.' + name, str(value)))
             self.connection.configured = True
         self.raw.execute(traduzir_sql(sql), args)
         return self
@@ -33,8 +36,32 @@ class Cursor:
 
 
 class Connection:
+    dialect = 'postgres'
     def __init__(self, raw):
         self.raw = raw
+        self.configured = False
+        self.context = {'account_id':'', 'auth_email':'', 'session_hash':'', 'reset_hash':''}
+        if os.environ.get('VERCEL') or os.environ.get('APP_ENV') == 'production':
+            cursor=raw.cursor()
+            try:
+                cursor.execute('''SELECT r.rolsuper, r.rolbypassrls, r.rolcreatedb, r.rolcreaterole,
+                    EXISTS(SELECT 1 FROM pg_auth_members m WHERE m.member=r.oid),
+                    EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+                      WHERE n.nspname='precocerto' AND c.relowner=r.oid)
+                    FROM pg_roles r WHERE r.rolname=current_user''')
+                flags=cursor.fetchone()
+                if not flags or any(flags):
+                    raise RuntimeError('O backend exige papel sem superuser, BYPASSRLS ou propriedade das tabelas.')
+            except Exception:
+                raw.close()
+                raise
+            finally:
+                cursor.close()
+            raw.rollback()
+
+    def set_context(self, **values):
+        if set(values) - set(self.context): raise ValueError('Contexto inválido.')
+        self.context.update(values)
         self.configured = False
 
     def cursor(self): return Cursor(self)

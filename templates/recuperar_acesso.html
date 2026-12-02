@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% from "_ui.html" import field,actions with context %}
+{% set page="recuperar_acesso" %}{% set mode="auth" %}{% set title="Recuperar acesso" %}{% block content %}<section class="panel form-panel access-panel"><h1>Recuperar acesso</h1>{% if enabled %}<p>Informe seu e-mail. Se houver uma conta, enviaremos um link temporário.</p><form method="POST"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ field("email","E-mail",type="email") }}{{ actions(url_for("login_usu"),"Solicitar instruções") }}</form>{% else %}<p>A recuperação por e-mail ainda não está disponível. Tente novamente mais tarde.</p><a class="btn btn-secondary" href="{{ url_for("login_usu") }}">Voltar para entrar</a>{% endif %}</section>{% endblock %}

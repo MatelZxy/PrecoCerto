@@ -21,4 +21,4 @@ class DatabaseTests(unittest.TestCase):
         connection.cursor().execute('SELECT 1'); connection.commit()
         self.assertFalse(connection.configured)
         connection.cursor().execute('SELECT 2')
-        self.assertEqual([c.args[0] for c in raw.cursor.return_value.execute.call_args_list].count('SET LOCAL search_path TO precocerto, public'), 2)
+        self.assertEqual([c.args[0] for c in raw.cursor.return_value.execute.call_args_list].count('SET LOCAL search_path TO precocerto, pg_catalog'), 2)

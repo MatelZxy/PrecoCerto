@@ -1,0 +1,3 @@
+{% extends "base.html" %}
+{% from "_ui.html" import field,actions with context %}
+{% set page="logout" %}{% set mode="auth" %}{% set title="Sair da conta" %}{% block content %}<section class="panel form-panel access-panel"><h1>Sair da conta</h1><p>Confirme para encerrar esta sessão.</p><form method="POST"><input type="hidden" name="_csrf" value="{{ csrf_token() }}">{{ actions(url_for("home"),"Sair da conta") }}</form></section>{% endblock %}

@@ -1,5 +1,16 @@
 /* Progressive UI: the server keeps the original routes, payloads and pricing. */
 const sidebar = document.querySelector('.sidebar');
+// The server decides password strength; JavaScript only presents its warning.
+const passwordNotice=document.querySelector('[data-password-warning]');
+const passwordDialog=document.querySelector('#password-warning');
+if(passwordNotice&&passwordDialog&&typeof passwordDialog.showModal==='function'){
+  passwordDialog.querySelector('[data-password-message]').textContent=passwordNotice.querySelector('span').textContent;
+  passwordNotice.hidden=true;
+  passwordDialog.showModal();
+  passwordDialog.querySelector('[data-close-password-warning]').focus();
+  passwordDialog.querySelector('[data-close-password-warning]').addEventListener('click',()=>passwordDialog.close());
+  passwordDialog.addEventListener('close',()=>document.querySelector('input[type=password]')?.focus());
+}
 const toggle = document.querySelector('.menu-toggle');
 const scrim = document.querySelector('.menu-scrim');
 function menu(open) {

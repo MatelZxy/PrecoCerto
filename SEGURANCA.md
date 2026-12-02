@@ -39,3 +39,13 @@ Controles foram selecionados nas áreas aplicáveis do [OWASP ASVS 5.0](https://
 ### Verificação remota da migração — 2026-12-02
 
 Após reconectar a organização correta, a inspeção confirmou que o papel anterior `postgres` tinha BYPASSRLS. Foram criados snapshot privado conferido e migração com 12 tabelas sob ENABLE/FORCE RLS, dono de receita com FK composta e papel `precocerto_runtime` sem superuser/BYPASSRLS. A nova credencial foi gerada com scramp e enviada ao Vercel como variável sensível; a senha não foi salva em código/arquivos. O administrador do conector não recebeu SET ROLE para o novo papel; validação da conexão efetiva depende do deployment com a credencial nova.
+
+### Verificação final do runtime — 2026-12-02
+
+A conexão publicada respondeu status ok com o papel restrito após o ajuste SCRAM autorizado e atualização do cache do pooler. Foram executadas validações no Supabase dentro de uma transação revertida: cadastro sintético, lock de login com dono, isolamento entre duas contas e rejeição de receita com donos diferentes. Nenhuma conta sintética desse ensaio ficou persistida. Foi corrigido o bootstrap do login: localizar o dono pelo e-mail no servidor antes de SELECT FOR UPDATE, pois PostgreSQL também aplica a política UPDATE ao lock. PGlite passou 24 verificações após essa regressão. Página de login confirmada no navegador; não equivale a novo teste manual completo autenticado do usuário.
+
+Publicação final pessoal confirmada: https://precocerto-rho.vercel.app — runtime `bfd9103f819f6c5524796ba703de9df600f3e8b1`, deployment `dpl_4Yk9Jyrau9G4P8WWEZnXVx1LNkEH`, READY; `/healthz` retornou `status: ok` e o formulário de login foi conferido no navegador. Contas, produtos e insumos do snapshot continuam presentes; nenhum registro sintético do ensaio SQL persistiu. Recuperação por e-mail continua desativada, sem provedor contratado.
+
+### Aviso de senha fraca — 2026-12-02
+
+Pedido do usuário: remover minlength/required HTML das senhas e validar no Python com pop-up. Senhas fortes de 8–14 caracteres são aceitas com maiúscula, minúscula, número e símbolo; frases longas continuam aceitas; repetições triviais são recusadas. Login preserva verificação de credenciais existentes. Cadastro, edição e redefinição apresentam aviso modal do servidor, sem inserir a senha em sessão, flash ou HTML. Redefinição fraca preserva o token sem consumi-lo. Sete testes afetados e sintaxe JavaScript passaram; a suíte completa anterior teve 44 testes.

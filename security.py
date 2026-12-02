@@ -20,9 +20,19 @@ from werkzeug.exceptions import HTTPException
 from werkzeug.security import check_password_hash, generate_password_hash
 
 PASSWORD_METHOD = 'pbkdf2:sha256:1000000'
+PASSWORD_HINT = 'Use de 8 a 128 caracteres. Combine letras maiúsculas e minúsculas, número e símbolo, ou use uma frase longa.'
+
+class WeakPassword(ValueError):
+    pass
 
 def password_ok(value):
-    return isinstance(value, str) and 15 <= len(value) <= 128 and len(value.encode('utf-8')) <= 512
+    if not isinstance(value,str) or not 8 <= len(value) <= 128 or len(value.encode('utf-8')) > 512:
+        return False
+    if len(set(value)) < 4:return False
+    if len(value) >= 15:return True
+    return (any(c.isupper() for c in value) and any(c.islower() for c in value)
+            and any(c.isdigit() for c in value)
+            and any(not c.isalnum() and not c.isspace() for c in value))
 
 def email_address(value):
     value = str(value).strip().lower()
@@ -234,10 +244,12 @@ class Security:
             name=request.form.get('nome','').strip();email=email_address(request.form.get('email',''))
             if not name or len(name)>254:raise ValueError('Informe um nome de até 254 caracteres.')
             password=request.form.get('senha','')
-            if not password_ok(password):raise ValueError('Use uma senha de 15 a 128 caracteres. Frases também são aceitas.')
+            if not password_ok(password):raise WeakPassword(PASSWORD_HINT)
             from custos import decimal_value
             labor=decimal_value(request.form.get('mao-de-obra',''))
             if labor<0:raise ValueError('Mão de obra inválida.')
+        except WeakPassword as exc:
+            flash(str(exc),'senha_fraca');return redirect(url_for('cadastro_usu'))
         except ValueError as exc:
             flash(str(exc),'erro');return redirect(url_for('cadastro_usu'))
         self.scope(auth_email=email);cursor=self.db().cursor()
@@ -323,8 +335,11 @@ class Security:
         if request.method=='GET':return render_template('redefinir_senha.html')
         if not self.limit('reset-ip',self.client_ip(),10,900):abort(429)
         password=request.form.get('senha','');token=request.form.get('token','')
-        if not password_ok(password) or len(token)!=43:
-            flash('Confira o link e use uma senha de 15 a 128 caracteres.','erro');return redirect(url_for('reset_password'))
+        if not password_ok(password):
+            flash(PASSWORD_HINT,'senha_fraca')
+            return render_template('redefinir_senha.html',reset_token=token),422
+        if len(token)!=43:
+            flash('Confira o link de recuperação recebido.','erro');return redirect(url_for('reset_password'))
         hashed=token_hash(token);self.scope(reset_hash=hashed);cursor=self.db().cursor()
         try:
             cursor.execute('SELECT id_usuario FROM password_resets WHERE token_hash = ? AND expires_at > ?', (hashed,self.now()))

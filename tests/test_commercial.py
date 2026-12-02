@@ -64,6 +64,7 @@ class CommercialTests(unittest.TestCase):
         client=client or self.a
         return client.post(f'/inserir_insumos_produto/{i}',data=data or self.data(client,id_produto=str(p),quantidade=quantity,unidade_uso=unit))
     def test_complete_flow_decimal_and_pdfs(self):
+        self.assertEqual(self.a.get('/healthz').status_code,200)
         self.assertEqual(self.a.get('/home').status_code,200)
         i=self.ingredient();p=self.product();self.recipe(i,p)
         cost,suggestion,profit=self.sql('SELECT custo_total,sugestao,lucro_unidade FROM produtos WHERE id_produto=?',(p,))[0]
@@ -221,5 +222,34 @@ class CommercialTests(unittest.TestCase):
         self.assertNotEqual(hashes[0][0],hashes[1][0])
         r=self.a.get('/minha_conta/exportar');self.assertEqual(r.status_code,200)
         self.assertNotIn(b'pbkdf2',r.data);self.assertNotIn(b'b@example.invalid',r.data)
+
+    def test_short_strong_password_accepted_and_weak_password_popup(self):
+        self.assertTrue(main.senha_forte('Abcdefg1!'))
+        for weak in ('','123456789','abcdefghi','a'*25):
+            self.assertFalse(main.senha_forte(weak))
+        c=main.app.test_client();c.get('/cadastro_usu')
+        fields={'_csrf':self.csrf(c),'nome':'Conta sintética','email':'short@example.invalid','senha':'123456789','mao-de-obra':'0'}
+        response=c.post('/cadastrar',data=fields,follow_redirects=True)
+        self.assertIn(b'data-password-warning',response.data)
+        self.assertIn(b'password-warning-title',response.data)
+        self.assertEqual(self.sql('SELECT count(*) FROM usuario WHERE email=?',('short@example.invalid',))[0][0],0)
+        fields['_csrf']=self.csrf(c);fields['senha']='Abcdefg1!'
+        self.assertEqual(c.post('/cadastrar',data=fields).status_code,302)
+        self.assertEqual(self.sql('SELECT count(*) FROM usuario WHERE email=?',('short@example.invalid',))[0][0],1)
+        self.login(c,'short@example.invalid','Abcdefg1!')
+        self.assertEqual(c.get('/home').status_code,200)
+
+    def test_weak_password_profile_and_reset_popup_keep_credentials(self):
+        before=self.sql('SELECT senha FROM usuario WHERE id_usuario=1')
+        response=self.a.post('/editar_perfil/1',data=self.data(self.a,nome='Conta sintética',email='a@example.invalid',current_password=PASSWORD,senha='123456789',mao_obra='20'),follow_redirects=True)
+        self.assertIn(b'data-password-warning',response.data)
+        self.assertEqual(before,self.sql('SELECT senha FROM usuario WHERE id_usuario=1'))
+        c=main.app.test_client();c.get('/redefinir_senha');token='z'*43
+        self.sql('INSERT INTO password_resets VALUES (?,?,?)',(token_hash(token),1,main.security.now()+900))
+        response=c.post('/redefinir_senha',data={'_csrf':self.csrf(c),'token':token,'senha':'123456789'})
+        self.assertEqual(response.status_code,422)
+        self.assertIn(b'data-password-warning',response.data)
+        self.assertIn(('value="'+token+'"').encode(),response.data)
+        self.assertEqual(self.sql('SELECT count(*) FROM password_resets')[0][0],1)
 
 if __name__=='__main__':unittest.main()

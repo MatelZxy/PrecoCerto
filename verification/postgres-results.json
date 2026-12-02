@@ -1,5 +1,5 @@
 {
-  "checks": 22,
+  "checks": 24,
   "status": "passed",
   "engine": "PGlite",
   "limits": [

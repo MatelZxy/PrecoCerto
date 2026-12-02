@@ -31,7 +31,7 @@ Foi testado backup/restauração do diretório de dados do PostgreSQL/PGlite com
 
 ## Acesso, recuperação e manutenção
 
-Sessão: 30 minutos de inatividade e oito horas absolutas; logout e troca de e-mail/senha revogam no banco. Senhas novas aceitam frases de 15–128 caracteres, sem corte de espaços. PBKDF2-SHA256 de Werkzeug com um milhão de iterações; bcrypt legado continua verificável. CSRF acompanha todo POST. Limites compartilhados no PostgreSQL: login 20/IP/5min e 8/e-mail/10min; cadastro 10/IP/h; recuperação 10/IP/15min e 3/e-mail/15min; redefinição 10/IP/15min. Redes compartilhadas podem atingir limites; ajuste só com evidência. Fora da Vercel usa IP do socket, não X-Forwarded-For arbitrário.
+Sessão: 30 minutos de inatividade e oito horas absolutas; logout e troca de e-mail/senha revogam no banco. Senhas novas aceitam 8–128 caracteres, sem corte de espaços: abaixo de 15, exigem maiúscula, minúscula, número e símbolo; frases longas continuam aceitas. A validação fica no Python e senhas fracas geram aviso modal, com mensagem inline se JavaScript estiver desativado. PBKDF2-SHA256 de Werkzeug com um milhão de iterações; bcrypt legado continua verificável. CSRF acompanha todo POST. Limites compartilhados no PostgreSQL: login 20/IP/5min e 8/e-mail/10min; cadastro 10/IP/h; recuperação 10/IP/15min e 3/e-mail/15min; redefinição 10/IP/15min. Redes compartilhadas podem atingir limites; ajuste só com evidência. Fora da Vercel usa IP do socket, não X-Forwarded-For arbitrário.
 
 Recuperação está desativada por padrão. Requer provedor SMTP com STARTTLS, remetente autorizado, custo/limites definidos e `MAIL_DELIVERY_ENABLED=1`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_FROM`, base HTTPS. A página apenas enfileira trabalho igual para conta conhecida/desconhecida. Um worker separado e explicitamente autorizado executa:
 
@@ -60,3 +60,9 @@ Fontes oficiais: [Vercel Hobby](https://vercel.com/docs/plans/hobby), [Vercel pr
 ### Migração aplicada para uso pessoal — 2026-12-02
 
 A migração foi aplicada após snapshot privado das sete tabelas no schema `precocerto_backup_20261202_security`, com comparação integral dos registros. O snapshot permanece no mesmo projeto e não substitui backup externo/pg_dump. A versão recebeu trigger invoker de compatibilidade para preencher o novo dono da receita em requisições da versão anterior; FKs compostas continuam impedindo mistura de contas. A pausa do site foi recusada pela revisão automática; não houve contorno nem pausa por outro mecanismo. Publicação e domínio devem ser conferidos separadamente.
+
+### Compatibilidade da credencial e limites do Hobby
+
+O handshake TLS do pooler deste projeto anunciou 4096 iterações SCRAM. Credencial técnica configurada com o padrão PostgreSQL correspondente, após autorização específica; a senha aleatória não foi salva em arquivos. Senhas dos usuários continuam PBKDF2-SHA256 com um milhão de iterações. A Vercel Hobby recusou rollback além do deployment de produção anterior (HTTP 402); não depender de restauração instantânea de versões mais antigas nesse plano. Sem upgrade contratado.
+
+Publicação final pessoal confirmada: https://precocerto-rho.vercel.app — runtime `bfd9103f819f6c5524796ba703de9df600f3e8b1`, deployment `dpl_4Yk9Jyrau9G4P8WWEZnXVx1LNkEH`, READY; `/healthz` retornou `status: ok` e o formulário de login foi conferido no navegador. Contas, produtos e insumos do snapshot continuam presentes; nenhum registro sintético do ensaio SQL persistiu. Recuperação por e-mail continua desativada, sem provedor contratado.

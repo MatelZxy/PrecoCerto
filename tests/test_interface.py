@@ -26,6 +26,13 @@ class Markup(HTMLParser):
         if tag=='form':self.form=None
 
 class InterfaceTests(unittest.TestCase):
+    def test_password_strength_is_not_a_browser_constraint(self):
+        for page in ('cadastro','login','editar_perfil','redefinir_senha'):
+            _,parser=self.render(page)
+            for control in parser.controls:
+                if control.get('type')=='password':
+                    self.assertNotIn('minlength',control)
+                    self.assertNotIn('required',control)
     def render(self,page):
         with main.app.test_request_context('/'):
             main.session.update(id_usuario=1,usuario_nome='Pessoa de teste',id_produto=1)

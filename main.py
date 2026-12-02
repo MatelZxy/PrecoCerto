@@ -3,7 +3,7 @@ import fdb
 from database import connect as connect_postgres
 from custos import recalcular_produtos, decimal_value, dinheiro, custo_insumo
 from decimal import Decimal
-from security import Security, password_ok, email_address
+from security import Security, password_ok, email_address, WeakPassword, PASSWORD_HINT
 import business
 from werkzeug.exceptions import HTTPException
 from formatacao import numero_br, quantidade_br, data_hora_br
@@ -312,7 +312,7 @@ def editar_perfil(id):
             changed=email!=usuario[2].lower() or bool(password)
             if changed and not security.verify_password(usuario[3],request.form.get('current_password','')):
                 raise ValueError('Confirme sua senha atual para mudar o e-mail ou a senha.')
-            if password and not password_ok(password):raise ValueError('Use uma senha de 15 a 128 caracteres.')
+            if password and not password_ok(password):raise WeakPassword(PASSWORD_HINT)
             hashed=security.hash_password(password) if password else usuario[3]
             labor=numero(request.form['mao_obra'])
             # RLS also allows looking up the proposed e-mail for duplicate detection.
@@ -334,6 +334,8 @@ def editar_perfil(id):
             flash('Perfil atualizado.');return redirect(url_for('perfil'))
         image=imagem_disponivel(f'uploads/perfil{id}.jpg','img/icone_perfil_aqua.png')
         return render_template('editar_perfil.html',usuario=usuario,imagem=image)
+    except WeakPassword as exc:
+        con.rollback();flash(str(exc),'senha_fraca');return redirect(url_for('editar_perfil',id=id))
     except ValueError as exc:
         con.rollback();flash(str(exc),'erro');return redirect(url_for('editar_perfil',id=id))
     finally:cursor.close()

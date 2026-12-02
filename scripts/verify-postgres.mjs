@@ -24,6 +24,12 @@ await db.exec(`insert into precocerto.insumos_utilizado(quantidade,unidade,id_in
 verify((await db.query('select id_usuario from precocerto.insumos_utilizado where id_produto=2')).rows[0].id_usuario===2);
 await db.exec(`set role precocerto_runtime; set search_path=precocerto,pg_catalog;`);
 verify((await db.query('select * from insumos')).rows.length===0);
+await db.exec(`begin; select set_config('app.auth_email','a@example.invalid',true)`);
+const loginUser=(await db.query('select id_usuario from usuario where lower(email)=$1',['a@example.invalid'])).rows[0];
+verify(loginUser.id_usuario===1);
+await db.query("select set_config('app.account_id',$1,true)",[String(loginUser.id_usuario)]);
+verify((await db.query('select id_usuario from usuario where lower(email)=$1 for update',['a@example.invalid'])).rows.length===1);
+await db.exec('rollback');
 await db.exec(`begin; select set_config('app.account_id','1',true);`);
 verify((await db.query('select nome from insumos')).rows[0].nome==='A only');
 verify((await db.query('select * from produtos where id_produto=2')).rows.length===0);

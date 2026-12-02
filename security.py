@@ -210,8 +210,13 @@ class Security:
         cursor=self.db().cursor()
         try:
             sql='SELECT id_usuario,nome,senha FROM usuario WHERE LOWER(email) = ?'
-            if getattr(self.db(),'dialect','postgres')=='postgres':sql+=' FOR UPDATE'
             cursor.execute(sql,(email,));user=cursor.fetchone()
+            if user:
+                # Bootstrap ownership from the server's e-mail lookup before
+                # SELECT FOR UPDATE: PostgreSQL also applies UPDATE RLS to locks.
+                self.scope(account_id=int(user[0]))
+                locked_sql=sql+(' FOR UPDATE' if getattr(self.db(),'dialect','postgres')=='postgres' else '')
+                cursor.execute(locked_sql,(email,));user=cursor.fetchone()
             if self._dummy is None:self._dummy=self.hash_password(secrets.token_urlsafe(32))
             valid=self.verify_password(user[2] if user else self._dummy,password)
             if not user or not valid:

@@ -4,6 +4,16 @@ Aplicação Flask para organizar insumos, receitas, custos e preços de venda de
 
 ## Executar no Windows
 
+## Publicação com Supabase e Vercel
+
+O mesmo aplicativo suporta PostgreSQL via `DATABASE_URL` ou pelas variáveis privadas `PGHOST`, `PGPORT`, `PGDATABASE`, `PGUSER` e `PGPASSWORD`. Use a conexão Transaction Pooler do seu projeto Supabase. Configure os valores como variáveis de ambiente na Vercel; a senha e `SECRET_KEY` devem ser segredos, sem exposição no navegador ou no GitHub.
+
+Execute `schema.sql` somente no banco exclusivo do PreçoCerto. As tabelas ficam no schema privado `precocerto`, com RLS habilitada e sem acesso pelas chaves anônimas. As rotas Flask continuam responsáveis pela autorização dos usuários. O backend usa a conexão privada do servidor. Não adicione esse schema aos schemas expostos da Data API.
+
+`build_assets.py` prepara CSS, imagens da interface e JavaScript para a CDN da Vercel. Fotos enviadas pelos usuários ficam no PostgreSQL quando a conexão remota estiver configurada; o banco Firebird e os uploads locais não são incluídos na implantação. Os dados locais antigos não foram migrados para o Supabase.
+
+## Uso local com Firebird
+
 Requer Python 3.12 ou posterior e Firebird compatível com o banco existente. A arquitetura da DLL do cliente Firebird deve coincidir com a do Python.
 
 ```powershell

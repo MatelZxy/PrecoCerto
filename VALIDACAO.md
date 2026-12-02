@@ -21,3 +21,11 @@ Uma tentativa de conexão a uma cópia do banco existente encontrou erro de carr
 O banco original e as imagens enviadas pelos usuários foram preservados. O pacote local contém uma cópia desses dados para continuidade; eles não foram acrescentados às alterações do GitHub. O banco e PDFs já existentes no histórico do repositório foram mantidos.
 
 As fórmulas financeiras legadas foram preservadas; não houve redefinição da diferença entre margem sobre venda e acréscimo sobre custo. Ainda não se pode afirmar que todos os erros do sistema foram eliminados. O site não foi publicado e a branch principal não foi substituída.
+
+## Atualização da publicação — 2026-12-01
+
+O registro anterior descreve a etapa inicial. As pastas `templates` e `static` foram adicionadas e verificadas na branch `main`, com o commit `d6e52e25c07de10b9c0d5a0dd1c37b7d9a2471b6`. A suíte passou a ter 19 testes aprovados, incluindo a tradução de consultas para PostgreSQL e a reaplicação do schema por transação.
+
+Foi criada uma organização própria PreçoCerto no plano gratuito e, pelo usuário, o projeto Supabase PrecoCerto na região São Paulo. O editor SQL confirmou as sete tabelas no schema privado `precocerto`, com a opção de RLS ativada. O Radar de Preço não foi modificado.
+
+A Vercel concluiu a implantação desse commit com estado `READY`. Ainda falta configurar o segredo `PGPASSWORD` e então verificar cadastro, login, persistência, estoque, fotos e relatórios com o banco real. A implantação pronta não comprova a conclusão desses fluxos. A autorização do conector Supabase continua limitada à organização antiga; a criação das tabelas foi realizada pelo painel autorizado do novo projeto.

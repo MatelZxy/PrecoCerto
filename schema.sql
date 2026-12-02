@@ -73,3 +73,11 @@ create index if not exists arquivos_usuario on precocerto.arquivos(id_usuario);
 -- Somente o backend acessa este schema, usando uma conexão privada no servidor.
 revoke all on all tables in schema precocerto from public, anon, authenticated;
 revoke all on all sequences in schema precocerto from public, anon, authenticated;
+
+alter table precocerto.usuario enable row level security;
+alter table precocerto.insumos enable row level security;
+alter table precocerto.produtos enable row level security;
+alter table precocerto.insumos_utilizado enable row level security;
+alter table precocerto.senhas_utilizadas enable row level security;
+alter table precocerto.historico_custo_insumos enable row level security;
+alter table precocerto.arquivos enable row level security;
